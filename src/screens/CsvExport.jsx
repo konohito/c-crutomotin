@@ -137,7 +137,7 @@ function esc(v) {
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
 }
 
-// ---- 行政提出書式（ファイルメーカー取込形式・79 列）------------------------------
+// ---- 行政提出書式（ファイルメーカー取込形式・78 列）------------------------------
 // 提出様式の列名・列順に完全一致させる。分類1〜7 = 領域別該当数、分類8 = No.1〜20 の合計。
 // 「通常5m」は所要秒（測定値 秒/m × 5m）、片脚立位・握力は左右の良い方の値で出力する。
 const hira = (kana) => String(kana || '').replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60)).replace(/[\s　]/g, '')
@@ -172,68 +172,80 @@ function prevMeas(u, y) {
   return ys.length ? u.meas[ys[0]] : null
 }
 const GOV_COLS = [
-  ['年度', (u, y) => y],
+  /* ★2026-12-08 現場報告「motionのCSVとファイルメーカー取り込み用とで行並びが違う」。
+       いただいた提出様式（Excelシート.xlsx・78列）に列名・列順を完全一致させた。
+       旧79列との違い:
+       ・落ちた列 … 年度／評価開始時年齢／地区コード／市町村名／BMI／SWEET_開始時・終了時
+       ・増えた列 … 住所・電話番号・備考・基本チェックリスト入力日・認知症評価_開始時/終了時
+       ・改名     … 個人管理台帳:: の接頭辞なし／新総合事業→総合事業／評価日_開始時→評価開始日／
+                    TUG→Timed up and go T／通常5m→5m通常歩行時間／
+                    最大5m→5m通常最大時間(開始)・5m最大歩行時間(終了)※様式の表記のまま／
+                    MNA→簡易栄養状態評価(MNA)／自己訓練有無→自己訓練／
+                    補装具その他_開始時→補装具_開始時_その他／分類1〜7→領域の名前
+       ・並び     … 基本チェックリストの領域の列（日常生活関連動作など）は、その領域の
+                    設問の直後に挟まる（分類としてまとめて後ろに置かない）
+       ★住所・認知症評価は台帳にデータが無いので空欄で出す（推測で埋めない）。 */
   ['ID', (u) => u.id],
-  ['個人管理台帳::氏名', (u) => u.name],
-  ['個人管理台帳::ふりがな', (u) => hira(u.kana)],
+  ['氏名', (u) => u.name],
+  ['ふりがな', (u) => hira(u.kana)],
   ['性別', (u) => u.sexLabel],
-  ['個人管理台帳::生年月日', (u) => u.birthDate],
-  // 「開始時」の年齢なので、その年度の最初の測定日で数える（2 回測る C型 で最終日になっていた）
-  ['評価開始時年齢', (u, y, m, fr, ib, kc, se) => ageAt(u, y, (se && se.start) || m)],
-  ['個人管理台帳::圏域コード', (u, y, m) => regionCode(u, m)],
-  ['個人管理台帳::市町村コード', (u, y, m) => muniCode(u, m)],
-  ['個人管理台帳::地区コード', (u, y, m) => regionCode(u, m) + muniCode(u, m)],
-  ['個人管理台帳::市町村名', (u, y, m) => areaOf(u, m).muniName],
-  ['個人管理台帳::地区所属団体', (u, y, m) => areaOf(u, m).ward],
+  ['生年月日', (u) => u.birthDate],
   ['身長', (u, y, m) => m ? fmtCsv(m.values.height, 1) : ''],
   ['体重', (u, y, m) => m ? fmtCsv(m.values.weight, 1) : ''],
-  ['BMI', (u, y, m) => m ? fmtCsv(m.values.bmi, 1) : ''],
+  ['地区・所属団体', (u, y, m) => areaOf(u, m).ward],
+  ['圏域コード', (u, y, m) => regionCode(u, m)],
+  ['市町村コード', (u, y, m) => muniCode(u, m)],
+  ['住所', () => ''],
+  ['電話番号', (u) => u.phone || ''],
+  ['備考', (u) => u.note || ''],
   ['要介護度', (u) => careLevel(u)],
-  // その年度の測定がどの事業のものか（短期集中予防サービス＝C型 か、一般介護予防か）
-  ['新総合事業', (u, y, m, fr, ib, kc, se) => PROGRAM_GOV[(se && se.program) || 'city']],
-  ['新総合事業_その他', () => ''],
-  ['担当者', () => 'Cruto'],
+  ['総合事業', (u, y, m, fr, ib, kc, se) => PROGRAM_GOV[(se && se.program) || 'city']],
+  ['総合事業_その他', () => ''],
+  ['基本チェックリスト入力日', (u, y, m, fr, ib, kc) => (kc && kc.date) || ''],
 ]
+/* 設問1〜25。領域の列（日常生活関連動作・運動器機能…）は、その領域の最後の設問の直後に挟む。
+   領域の並びは KCL_DOMAINS の定義順（様式と同じ）。No.20 のあとだけ
+   認知症 → 基本チェックリスト1-20（合計）の2列が続く。 */
+const GOV_DOMAIN_LABEL = { iadl: '日常生活関連動作', motor: '運動器機能', nutrition: '低栄養状態',
+  oral: '口腔機能', housebound: '閉じこもり', cognition: '認知症', depression: 'うつ' }
 KCL_QUESTIONS.forEach(q => {
   GOV_COLS.push(['基本チェックリスト' + q.no, (u, y, m, fr, ib, kc) => (kc ? kc.points[q.no] : '')])
-})
-KCL_DOMAINS.forEach((d, i) => {
-  GOV_COLS.push(['基本チェックリスト分類' + (i + 1), (u, y, m, fr, ib, kc) => (kc ? kc.domainCounts[d.id] : '')])
+  const dom = KCL_DOMAINS.find(d => d.nos[d.nos.length - 1] === q.no)
+  if (dom) GOV_COLS.push([GOV_DOMAIN_LABEL[dom.id],
+    (u, y, m, fr, ib, kc) => (kc ? kc.domainCounts[dom.id] : '')])
+  if (q.no === 20) GOV_COLS.push(['基本チェックリスト1-20', (u, y, m, fr, ib, kc) => {
+    if (!kc) return ''
+    let t = 0
+    for (let n = 1; n <= 20; n++) t += kc.points[n] || 0
+    return t
+  }])
 })
 GOV_COLS.push(
-  ['基本チェックリスト分類8', (u, y, m, fr, ib, kc) => {
-    if (!kc) return ''
-    let s = 0
-    for (let n = 1; n <= 20; n++) s += kc.points[n] || 0
-    return s
-  }],
-  /* 開始時・終了時の対になった列。短期集中予防（C型）の介入前後を書くための欄で、
-     同じ年度に 2 回測ったときの「最初」が開始時、「最後」が終了時になる。
-     年度キーで 1 件しか持てなかった頃の名残で、開始時にその年度の最新の測定が入り、
-     終了時は常に空だった（＝前後比較が提出データに出ていなかった）。 */
-  ['評価日_開始時', (u, y, m, fr, ib, kc, se) => (se && se.start ? se.start.date : '')],
-  ['評価日_終了時', (u, y, m, fr, ib, kc, se) => (se && se.end ? se.end.date : '')],
+  ['評価開始日', (u, y, m, fr, ib, kc, se) => (se && se.start ? se.start.date : '')],
+  ['評価終了日', (u, y, m, fr, ib, kc, se) => (se && se.end ? se.end.date : '')],
+  ['担当者', () => 'Cruto'],
   ['測定者', (u, y, m, fr, ib, kc, se) => ph(se, 'start', 'examiner')],
   ['訓練方法', (u, y, m, fr, ib, kc, se) => ph(se, 'start', 'trainingType')],
-  ['自己訓練有無', (u, y, m, fr, ib, kc, se) => ph(se, 'start', 'selfTraining')],
+  ['自己訓練', (u, y, m, fr, ib, kc, se) => ph(se, 'start', 'selfTraining')],
   ['補装具_開始時', (u, y, m, fr, ib, kc, se) => ph(se, 'start', 'assistive')],
-  ['補装具その他_開始時', (u, y, m, fr, ib, kc, se) => ph(se, 'start', 'assistiveOther')],
+  ['補装具_開始時_その他', (u, y, m, fr, ib, kc, se) => ph(se, 'start', 'assistiveOther')],
   ['補装具_終了時', (u, y, m, fr, ib, kc, se) => ph(se, 'end', 'assistive')],
-  ['補装具その他_終了時', (u, y, m, fr, ib, kc, se) => ph(se, 'end', 'assistiveOther')],
+  ['補装具_終了時_その他', (u, y, m, fr, ib, kc, se) => ph(se, 'end', 'assistiveOther')],
   ['開眼片脚立位時間_開始時', (u, y, m, fr, ib, kc, se) => phv(se, 'start', v => bestOf(v.balR, v.balL))],
   ['開眼片脚立位時間_終了時', (u, y, m, fr, ib, kc, se) => phv(se, 'end', v => bestOf(v.balR, v.balL))],
-  ['TUG_開始時', (u, y, m, fr, ib, kc, se) => phv(se, 'start', v => v.tug)],
-  ['TUG_終了時', (u, y, m, fr, ib, kc, se) => phv(se, 'end', v => v.tug)],
-  ['通常5m_開始時', (u, y, m, fr, ib, kc, se) => phv(se, 'start', v => v.walk5)],
-  ['通常5m_終了時', (u, y, m, fr, ib, kc, se) => phv(se, 'end', v => v.walk5)],
-  ['最大5m_開始時', (u, y, m, fr, ib, kc, se) => phv(se, 'start', v => v.walk5max)],
-  ['最大5m_終了時', (u, y, m, fr, ib, kc, se) => phv(se, 'end', v => v.walk5max)],
+  ['5m通常歩行時間_開始時', (u, y, m, fr, ib, kc, se) => phv(se, 'start', v => v.walk5)],
+  ['5m通常歩行時間_終了時', (u, y, m, fr, ib, kc, se) => phv(se, 'end', v => v.walk5)],
+  /* 様式の原文のまま（開始＝「5m通常最大時間」・終了＝「5m最大歩行時間」。直さない） */
+  ['5m通常最大時間_開始時', (u, y, m, fr, ib, kc, se) => phv(se, 'start', v => v.walk5max)],
+  ['5m最大歩行時間_終了時', (u, y, m, fr, ib, kc, se) => phv(se, 'end', v => v.walk5max)],
+  ['Timed up and go T_開始時', (u, y, m, fr, ib, kc, se) => phv(se, 'start', v => v.tug)],
+  ['Timed up and go T_終了時', (u, y, m, fr, ib, kc, se) => phv(se, 'end', v => v.tug)],
   ['握力_開始時', (u, y, m, fr, ib, kc, se) => phv(se, 'start', v => bestOf(v.gripR, v.gripL))],
   ['握力_終了時', (u, y, m, fr, ib, kc, se) => phv(se, 'end', v => bestOf(v.gripR, v.gripL))],
-  ['MNA_開始時', () => ''],
-  ['MNA_終了時', () => ''],
-  ['SWEET_開始時', () => ''],
-  ['SWEET_終了時', () => ''],
+  ['簡易栄養状態評価(MNA)_開始時', () => ''],
+  ['簡易栄養状態評価(MNA)_終了時', () => ''],
+  ['認知症評価_開始時', () => ''],
+  ['認知症評価_終了時', () => ''],
   /* コメントは現場が台帳に書いた文章をそのまま出す。
      アプリの所見文(commentFor)は本人にお渡しする結果票のための自動生成文なので、
      提出データに混ぜない。台帳に記録が無い行を所見文で埋めたい場合だけ、
@@ -366,7 +378,7 @@ export default function CsvExport() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
           <Overline>書式</Overline>
           <Segmented value={state.expFormat} onChange={(v) => set({ expFormat: v })}
-            options={[{ v: 'std', l: '標準形式（集計・確認用）' }, { v: 'gov', l: '行政提出書式（79 列）' },
+            options={[{ v: 'std', l: '標準形式（集計・確認用）' }, { v: 'gov', l: '行政提出書式（78 列）' },
               { v: 'area', l: 'エリア別 最新状態（自治体・包括向け）' }, { v: 'ctype', l: 'C型 経過一覧（前後比較）' },
               { v: 'seal', l: 'シール差し込み用（ID・氏名）' }]} />
           {state.expFormat === 'gov' && (
@@ -482,7 +494,7 @@ export default function CsvExport() {
         <div className="t-h4">様式について</div>
         {state.expFormat === 'gov' ? (
           <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8, marginTop: 8 }}>
-            ・列名・列順は行政提出様式（ファイルメーカー取込形式・79 列）と同一です<br />
+            ・列名・列順は行政提出様式（ファイルメーカー取込形式・78 列）と同一です<br />
             ・「通常5m」は測定値（秒/m）を 5 m 所要秒に換算して出力します。「開眼片脚立位時間」「握力」は左右の良い方の値です<br />
             ・基本チェックリストは 25 問の回答（該当 = 1）と、分類 1〜7（領域別該当数）・分類 8（No.1〜20 の合計）を出力します<br />
             ・MNA・SWEET は未測定のため空欄です（様式上、未入力でも取り込み可能な項目）<br />
