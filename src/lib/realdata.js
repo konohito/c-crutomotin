@@ -3,7 +3,7 @@
    未設定・データ無しなら false を返し、従来のシードデモのまま。
    個人情報を含むため、実データはログイン内（認証後）でのみ読み込む。 */
 import D, { setUsers, replaceMunis, setYears } from '../data/engine.js'
-import { scoreOf, resolveScore, normSex, normValues, sexLabelOf, birthYearOf } from '../data/score.js'
+import { scoreOf, resolveScore, normSex, sameValues, keepBmi, sexLabelOf, birthYearOf } from '../data/score.js'
 import { dbEnabled, getFs } from './db.js'
 import { assertSavable, assertSmiSavable } from './validate.js'
 import { createUserWithFreshId, createUserWithGivenId } from './userId.js'
@@ -282,7 +282,6 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
      ここが最後の砦になる。しきい値と根拠は src/lib/validate.js を参照。 */
   assertSavable(values, opts)
   const u = D.users.find(x => x.id === id)
-  const s = scoreOf(u, values)
   // 評価日は 0 詰めに正規化して保存する（書式のゆれで同じ日が分かれるのを防ぐ）
   let d = date === undefined ? undefined : (normDate(date) || null)
   /* opts.create=true は「過去の測定を新しく足す」とき。既存の測定を掴まないようにする。
@@ -291,12 +290,16 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
     : ((u && u.series || []).find(r => key ? r.key === key : false)
       || (key ? null : (u && u.meas[year]) || null))
   const oldKey = target ? target.key : null
+  // BMI だけある記録（身長・体重なし）は、入力欄に BMI が無いので、保存してある BMI を引き継ぐ
+  const s = scoreOf(u, target ? keepBmi(target.values, values) : values)
   /* 保存してある点（axes / total）を書き換えるのは「測定値が変わったとき」だけ。
      ・測定値が 1 つも変わっていない保存（評価日だけ直した等）では点に触らない
        ＝過去の記録の点を、日付の訂正のついでに新しい式で付け直さない
      ・性別が入っていない人は採点できないので、保存してあった点を null で上書きしない */
-  const sameValues = !!target && JSON.stringify(normValues(target.values)) === JSON.stringify(s.values)
-  const writeScore = !!u && !!normSex(u.sex) && !sameValues
+  /* 比べ方は score.js の sameValues（文字と数値・空の書き方・BMI の端数の違いを「変わった」と読まない）。
+     変わっていなければ測定値も書かない（書くと保存してある値の形が変わり、保存してある点と合わなくなる） */
+  const same = !!target && sameValues(target.values, values)
+  const writeScore = !!u && !!normSex(u.sex) && !same
   /* 新規の測定で評価日が渡されなかった場合は「今日」を入れる。
      日付が無いと年度キーのままになり、同じ年度に 2 回測ったときに
      また上書きで消えてしまうため（この不具合の再発防止）。 */
@@ -309,7 +312,7 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
   /* 先に台帳へ保存し、保存できてから画面の名簿に入れる（失敗したのに画面にだけ出る、を防ぐ）。 */
   if (dbEnabled()) {
     const { fs, db } = await getFs()
-    const doc = { userId: id, year: Number(year), values: s.values }
+    const doc = { userId: id, year: Number(year), ...(same ? {} : { values: s.values }) }
     /* 点も一緒に保存する（これ以降は「保存してある点」がこの記録の点になる）。
        測定値だけ直して点が古いまま残る、を防ぐ。writeScore の決まりは上を参照。 */
     if (writeScore) {
@@ -335,7 +338,9 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
          merge: true にして、引っ越し先にしか無い項目（問診回答など）を残す。
          voided は merge だと引っ越し先の古い true が残ってしまうため、
          ここで必ず false を書いて有効に戻す（上の delete base.voided と同じ意図）。 */
-      await fs.setDoc(fs.doc(db, 'measurements', newKey), { ...base, ...doc, voided: false }, { merge: true })
+      // 測定値が変わっていない引っ越しは、元の文書の値をそのまま運ぶ（元の文書が読めなければ手元の値を書く）
+      const carried = (base.values === undefined && doc.values === undefined) ? { values: s.values } : {}
+      await fs.setDoc(fs.doc(db, 'measurements', newKey), { ...base, ...doc, ...carried, voided: false }, { merge: true })
       await fs.setDoc(fs.doc(db, 'measurements', oldKey), { userId: id, year: Number(year), voided: true }, { merge: true })
     } else {
       await fs.setDoc(fs.doc(db, 'measurements', newKey), doc, { merge: true })
@@ -348,14 +353,14 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
   }
   if (u) {
     const rec = target || { values: {}, axes: null, total: null, date: null, review: false, year: Number(year), key: newKey, source: '' }
-    rec.values = s.values
+    if (!same) rec.values = s.values
     if (writeScore) {
       rec.axes = s.axes; rec.total = s.total
       rec.stored = { axes: s.axes, total: s.total }
       rec.frozenBy = ''
     } else {
       // 点を保存し直していないので、保存してある点（あれば）から出し直すだけ
-      const r = resolveScore(u, s.values, rec.stored || null)
+      const r = resolveScore(u, rec.values, rec.stored || null)
       rec.axes = r.axes; rec.total = r.total
     }
     if (d !== undefined) rec.date = d

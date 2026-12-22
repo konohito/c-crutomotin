@@ -14,6 +14,7 @@
  *     ・持ち主が決まっていない記録（unassigned）
  *     ・体力測定が無い記録（realdata.js の isInbodyOnlyRecord。判定はそこ 1 か所）
  *     ・持ち主が `users` に居ない記録
+ *     ・`--before <日時>` より後に作られた記録（新しい版が作った記録に、変える前の式の点を書かないため）
  *     ・変える前の版で採点に失敗していた記録（性別が 'M' / 'F' ちょうどでない＝画面は 0 点だった）
  *       → 書かずに件数だけ出す（0 点を「正しい点」として固定しないため）
  *
@@ -26,7 +27,11 @@
  *   （変える前の式は、空の歩行・TUG に 5 点、ほかに 1 点を付けていた → 52 点）。
  *
  * ★安全のきまり
+ *   ★配信の前に 1 回だけ流す。配信のあとは流さない（途中で止まったときのやり直しも配信の前に限る）。
+ *     新しい版は「測定値も点も無い記録」（問診だけ等）を作る。配信のあとに流すと、そこへ 52 点を書いてしまう。
+ *     その守りとして、書くときは `--before <ISO 日時>`（配信より前の時刻）が必須。それより後に作られた記録は対象にしない
  *   ・既定は **下見だけ**（何も書かない）。書くには `--write` と `--project cruto-motion` の両方が要る
+ *   ・知らない引数・`--revert=場所` のような書き方は、何もせずに止まる
  *   ・最初にプロジェクトを表示し、cruto-motion 以外なら止まる
  *   ・書く前に、対象の文書の書き換え前の中身を控える
  *       ~/cruto-data-archive/motion-score-freeze-<日時>/before.jsonl（リポジトリの外・権限 600）
@@ -38,7 +43,7 @@
  *
  * ★使い方
  *     node scripts/freeze-past-scores.mjs                                   # 下見（何も書かない）
- *     node scripts/freeze-past-scores.mjs --write --project cruto-motion    # 固定する
+ *     node scripts/freeze-past-scores.mjs --write --project cruto-motion --before 2026-12-23T00:00:00+09:00   # 固定する
  *     node scripts/freeze-past-scores.mjs --revert <控えの場所>             # 戻す下見
  *     node scripts/freeze-past-scores.mjs --revert <控えの場所> --write --project cruto-motion   # 戻す
  *   ADC が要る: gcloud auth application-default login
@@ -47,6 +52,7 @@
  *   控えにある文書のうち「この道具が固定したまま」のものだけ、足した 4 項目を消す
  *   （控えに元の値があった項目は元の値に戻す）。固定のあとで測定値を直した記録は、
  *   もうこの道具の点ではないので触らない。
+ *   固定のあとで評価日を直した記録は、文書が引っ越している（ID が変わる）ので、戻す対象に入らない（件数は出る）。
  *
  * 検査: scripts/check-score-freeze.mjs（差し替えの台帳。本番には繋がない） */
 import { execFileSync } from 'node:child_process'
@@ -55,7 +61,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isInbodyOnlyRecord } from '../src/lib/realdata.js'
-import { legacyScoreOf, scoreOf, resolveScore, AXIS_IDS } from '../src/data/score.js'
+import { legacyScoreOf, scoreOf, resolveScore, AXIS_IDS, hasValue, bmiFrom, sameValues, formValuesOf, formTextOf } from '../src/data/score.js'
 
 export const ALLOWED_PROJECT = 'cruto-motion'
 export const FROZEN_BY = 'backfill-20261222'
@@ -67,10 +73,35 @@ const sameAxes = (a, b) => !!a && !!b && AXIS_IDS.every(k => a[k] === b[k])
 /* ---- 何を書くかを決める（読むだけ。台帳には触らない） ----------------------------
    users: [{ id, data: { sex } }]  measurements: [{ id, data, updateTime, raw }]
    戻り値: { targets: [{ id, updateTime, raw, total, axes }], report } */
-export function planFreeze(users, measurements) {
+const KEYS9 = ['walk5', 'walk5max', 'balR', 'balL', 'gripR', 'gripL', 'tug', 'height', 'weight']
+/* 保存してある値の形（開いて保存しただけで「変わった」と読まれやすい形）を数える */
+function shapeOf(v) {
+  v = v || {}
+  const all = [...KEYS9, 'bmi']
+  const both = hasValue(v.height) && hasValue(v.weight) && Number(v.height) && Number(v.weight)
+  return {
+    strNum: all.some(k => typeof v[k] === 'string' && hasValue(v[k])),
+    dec3: all.some(k => hasValue(v[k]) && Math.round(Number(v[k]) * 100) / 100 !== Number(v[k])),
+    bmiDiff: !!both && hasValue(v.bmi) && Number(v.bmi) !== bmiFrom(Number(v.height), Number(v.weight)),
+    bmiOnly: hasValue(v.bmi) && !both,
+  }
+}
+/* 編集画面を開いて、何も直さずに保存したときの値（アプリと同じ関数で作る） */
+function noopSaveChanges(v) {
+  v = v || {}
+  const form = Object.fromEntries(KEYS9.map(k => [k, formTextOf(v[k])]))
+  return !sameValues(v, formValuesOf(v, form, KEYS9))
+}
+
+export function planFreeze(users, measurements, { before } = {}) {
+  const limit = before ? Date.parse(before) : Date.now()
   const sexOf = new Map(users.map(u => [String(u.id), u.data ? u.data.sex : undefined]))
   const report = {
     all: measurements.length, voided: 0, unassigned: 0, inbodyOnly: 0, noOwner: 0,
+    before: new Date(limit).toISOString(),
+    createdAfter: 0,    // --before より後に作られた（作成日時が読めないものを含む。書かない）
+    shape: { strNum: 0, dec3: 0, bmiDiff: 0, bmiOnly: 0 },   // 固定する対象のうち、保存値の形が揃っていない件数
+    noopChanged: 0,     // 固定する対象のうち、何も直さず保存しても「変わった」と判定される件数（0 のはず）
     scored: 0,          // 採点の対象になる測定
     hasScore: 0,        // すでに点がある（触らない）
     frozenBefore: 0,    // そのうち、この道具が前に固定したもの
@@ -104,6 +135,9 @@ export function planFreeze(users, measurements) {
       if (will.total !== was.total || !sameAxes(will.axes, was.axes)) report.storedStale++
       continue
     }
+    /* 新しい版が作った記録には書かない（作成日時が読めないものも書かない） */
+    const made = d.createTime ? Date.parse(d.createTime) : NaN
+    if (!(made < limit)) { report.createdAfter++; continue }
     /* 変える前の版は、台帳の性別の文字をそのまま採点に渡していた。
        'M' / 'F' ちょうどでなければ採点に失敗し、画面は 0 点だった → 固定しない */
     const sex = sexOf.get(owner)
@@ -116,6 +150,9 @@ export function planFreeze(users, measurements) {
     if (AXIS_IDS.every(k => now.axes[k] === null)) report.nothingMeasured++
     const band = old.total >= 100 ? '100' : `${Math.floor(old.total / 10) * 10}-${Math.floor(old.total / 10) * 10 + 9}`
     report.dist[band] = (report.dist[band] || 0) + 1
+    const sh = shapeOf(m.values)
+    for (const k of Object.keys(report.shape)) if (sh[k]) report.shape[k]++
+    if (noopSaveChanges(m.values)) report.noopChanged++
     targets.push({ id: d.id, updateTime: d.updateTime, raw: d.raw, total: old.total, axes: old.axes })
   }
   report.targets = targets.length
@@ -130,9 +167,12 @@ export function printReport(r, log = console.log) {
   log(`    すでに点がある（触らない） ${r.hasScore} 件${r.frozenBefore ? `（うち、この道具が前に固定した ${r.frozenBefore} 件）` : ''}`)
   if (r.storedStale) log(`      ★うち、保存してある点がいまの画面の点と違い、配信で表示が変わる ${r.storedStale} 件（この道具は触りません。判断が要ります）`)
   log(`    変える前の版で採点に失敗していた（性別が M / F でない。書かない） ${r.failedOnMain} 件`)
+  log(`    ${r.before} より後に作られた（書かない） ${r.createdAfter} 件`)
   log(`    ★点の保存が無く、固定する対象 ${r.targets} 件`)
   log(`       うち、固定しなかった場合に表示が変わる ${r.wouldChange} 件（${r.wouldChangeOwners} 名）／総合点が変わる ${r.wouldChangeTotal} 件`)
   log(`       うち、何も測っていない記録 ${r.nothingMeasured} 件（変える前の画面どおりの点を書く）`)
+  log(`       保存値の形: 数値が文字 ${r.shape.strNum} 件 / 小数 3 桁以上 ${r.shape.dec3} 件 / BMI が身長・体重からの計算値と違う ${r.shape.bmiDiff} 件 / BMI だけある ${r.shape.bmiOnly} 件`)
+  log(`       うち、何も直さず保存しても「変わった」と判定される ${r.noopChanged} 件${r.noopChanged ? '（★0 のはず。固定の前に知らせてください）' : ''}`)
   const bands = Object.keys(r.dist).sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
   if (bands.length) log('  書く予定の総合点の分布: ' + bands.map(b => `${b} 点 ${r.dist[b]} 件`).join(' / '))
 }
@@ -159,7 +199,7 @@ export async function applyFreeze(store, targets, { nowIso, onProgress = () => {
    backups: 控え（書き換え前の文書）[{ id, data }]。current: いまの文書 Map(id → { data, updateTime })
    この道具が固定したままの文書だけ、足した項目を消す（控えに元の値があればその値に戻す）。 */
 export function planRevert(backups, current) {
-  const plan = [], skip = { gone: 0, notOurs: 0 }
+  const plan = [], skip = { gone: 0, notOurs: 0 }   // gone には、評価日を直して引っ越した文書（ID が変わった）も入る
   for (const b of backups) {
     const cur = current.get(b.id)
     if (!cur) { skip.gone++; continue }
@@ -240,7 +280,7 @@ export function restStore({ project, token, fetchFn = fetch }) {
         const res = await fetchFn(`${BASE}/${col}?${q}`, { headers: H })
         if (!res.ok) throw new Error(`${col} を読めませんでした（${res.status}）: ${(await res.text()).slice(0, 200)}`)
         const body = await res.json()
-        for (const doc of body.documents || []) out.push({ id: doc.name.split('/').pop(), data: plainDoc(doc), updateTime: doc.updateTime, raw: doc })
+        for (const doc of body.documents || []) out.push({ id: doc.name.split('/').pop(), data: plainDoc(doc), updateTime: doc.updateTime, createTime: doc.createTime, raw: doc })
         pageToken = body.nextPageToken || null
       } while (pageToken)
       return out
@@ -249,7 +289,10 @@ export function restStore({ project, token, fetchFn = fetch }) {
        文書が無ければ作らずに断られる（exists=true は updateTime と同時に付けられないので、updateTime が兼ねる）。 */
     async update(id, { set, remove, updateTime }) {
       const q = new URLSearchParams()
-      for (const k of [...Object.keys(set), ...remove]) q.append('updateMask.fieldPaths', k)
+      const mask = [...Object.keys(set), ...remove]
+      /* 項目の指定が無い PATCH は文書を丸ごと置き換える。絶対に送らない */
+      if (!mask.length || mask.some(k => !FREEZE_FIELDS.includes(k))) throw new Error('書く項目の指定がおかしいので書きません')
+      for (const k of mask) q.append('updateMask.fieldPaths', k)
       if (updateTime) q.set('currentDocument.updateTime', updateTime)
       else q.set('currentDocument.exists', 'true')
       const fields = Object.fromEntries(Object.entries(set).map(([k, v]) => [k, encode(v)]))
@@ -261,21 +304,36 @@ export function restStore({ project, token, fetchFn = fetch }) {
 
 /* ---- ここから下は、直接実行したときだけ動く（検査から import しても何も起きない） ---- */
 export function parseArgs(argv) {
-  const at = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
-  const project = at('--project')
-  const revert = argv.includes('--revert') ? (at('--revert') || '') : null
-  /* 書くのは --write と --project cruto-motion の両方があるときだけ */
-  const write = argv.includes('--write') && project === ALLOWED_PROJECT
-  return { project, revert, write, askedWrite: argv.includes('--write') }
+  /* 知らない引数・`--revert=場所` の形・値の無い引数は、取り違えのもとなので error にする（main は何もせずに止まる） */
+  const out = { project: undefined, revert: null, before: undefined, askedWrite: false, error: '' }
+  const takes = { '--project': 'project', '--revert': 'revert', '--before': 'before' }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--write') { out.askedWrite = true; continue }
+    if (takes[a]) {
+      const v = argv[++i]
+      if (v === undefined || v === '' || v.startsWith('--')) { out.error = `${a} のあとに値がありません`; break }
+      out[takes[a]] = v; continue
+    }
+    out.error = `知らない引数です: ${a}`; break
+  }
+  if (!out.error && out.before !== undefined && !Number.isFinite(Date.parse(out.before))) out.error = '--before の日時が読めません（例 2026-12-23T00:00:00+09:00）'
+  if (!out.error && out.before !== undefined && Date.parse(out.before) > Date.now()) out.error = '--before に先の日時は指定できません'
+  /* 書くのは --write と --project cruto-motion の両方があるときだけ。固定は --before も要る */
+  if (!out.error && out.askedWrite && out.project === ALLOWED_PROJECT && out.revert === null && out.before === undefined) {
+    out.error = '固定するには --before <ISO 日時>（配信より前の時刻。例 いまの時刻）が要ります'
+  }
+  out.write = !out.error && out.askedWrite && out.project === ALLOWED_PROJECT
+  return out
 }
 
 async function main() {
   const a = parseArgs(process.argv.slice(2))
+  if (a.error) { console.log(`★${a.error}。何もせずに止めます。`); process.exit(2) }
   const project = a.project || ALLOWED_PROJECT
   console.log(`プロジェクト: ${project}`)
   if (project !== ALLOWED_PROJECT) { console.log(`★${ALLOWED_PROJECT} 以外では動かしません。止めます。`); process.exit(2) }
   if (a.askedWrite && !a.write) { console.log(`★書くには --write と --project ${ALLOWED_PROJECT} の両方が要ります。何も書かずに止めます。`); process.exit(2) }
-  if (a.revert !== null && (!a.revert || a.revert.startsWith('--'))) { console.log('★--revert のあとに控えの場所を書いてください。'); process.exit(2) }
   console.log(a.write ? '★書き込みます' : '下見です（何も書きません）')
 
   let token
@@ -296,6 +354,7 @@ async function main() {
     const current = new Map(meas.map(d => [d.id, d]))
     const { plan, skip } = planRevert(backups, current)
     console.log(`控え ${backups.length} 件 / 戻す対象 ${plan.length} 件 / 触らない: もうこの道具の点ではない ${skip.notOurs} 件・文書が無い ${skip.gone} 件`)
+    if (skip.gone) console.log('  ※「文書が無い」には、固定のあとで評価日を直して文書が引っ越した記録が入ります。この道具では戻せません。')
     if (!a.write) { console.log('下見だけで終わりました。**何も書き込んでいません。**'); process.exit(0) }
     const logFile = join(dir, `revert-${stamp}.log`)
     writeFileSync(logFile, '', { mode: 0o600 })
@@ -307,12 +366,12 @@ async function main() {
     process.exit(left === 0 && r.failed === 0 ? 0 : 1)
   }
 
-  const { targets, report } = planFreeze(users, meas)
+  const { targets, report } = planFreeze(users, meas, { before: a.before })
   printReport(report)
   if (!targets.length) { console.log('固定するものはありません。'); process.exit(0) }
   if (!a.write) {
     console.log('\n下見だけで終わりました。**何も書き込んでいません。**')
-    console.log(`固定するには --write --project ${ALLOWED_PROJECT} を両方つけてください。`)
+    console.log(`固定するには --write --project ${ALLOWED_PROJECT} --before <ISO 日時> をつけてください（配信の前に 1 回だけ）。`)
     process.exit(0)
   }
 
@@ -337,7 +396,7 @@ async function main() {
 
   /* 読み直して確かめる（書いたつもりで終わらせない） */
   const after = await store.list('measurements')
-  const again = planFreeze(users, after)
+  const again = planFreeze(users, after, { before: a.before })
   const v = verifyFrozen(users, after)
   console.log(`読み直し: まだ点の保存が無い対象 ${again.report.targets} 件 / 固定の印がある ${v.frozen} 件 / 固定した点が画面の点と合わない ${v.mismatch} 件`)
   console.log(`戻すとき: node scripts/freeze-past-scores.mjs --revert ${dir} --write --project ${ALLOWED_PROJECT}`)

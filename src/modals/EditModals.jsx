@@ -3,6 +3,7 @@ import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { saveUserFields, saveMeasurement, saveKclAnswers, normDate } from '../lib/realdata.js'
 import { checkValues } from '../lib/validate.js'
+import { formValuesOf, formTextOf } from '../data/score.js'
 import { planMeasurementDeletion, deleteMeasurement } from '../lib/deletion.js'
 import { dbEnabled } from '../lib/db.js'
 import { useAuth } from '../ui/AuthGate.jsx'
@@ -112,12 +113,15 @@ export function EditMeasModal() {
   const u = em && D.users.find(x => x.id === em.id)
   // isNew = 過去の測定を新しく足すとき。既存の測定は一切さわらない
   const isNew = !!(em && em.isNew)
-  const [f, setF] = useState(() => {
+  // 開いたときの測定値。さわっていない欄はこの値のまま保存する（画面の丸めで値を変えない）
+  const [opened] = useState(() => {
     // 同じ年度に複数回ある場合は key でその 1 回を指す（無ければ年度の代表＝最新）
     const m = isNew ? {} : ((u && ((em.key && (u.series || []).find(r => r.key === em.key)) || u.meas[em.year])) || {})
-    const v = m.values || {}
-    const o = { date: m.date || '' }
-    MEAS_FIELDS.forEach(([k]) => { o[k] = (v[k] == null ? '' : String(v[k])) }); return o
+    return { date: m.date || '', values: { ...(m.values || {}) } }
+  })
+  const [f, setF] = useState(() => {
+    const o = { date: opened.date }
+    MEAS_FIELDS.forEach(([k]) => { o[k] = formTextOf(opened.values[k]) }); return o
   })
   const [busy, setBusy] = useState(false)
   const [force, setForce] = useState(false)
@@ -130,12 +134,7 @@ export function EditMeasModal() {
   const upd = (k) => (e) => setF(s => ({ ...s, [k]: e.target.value }))
   const close = () => set({ editMeas: null })
   // 入力中の値を測定値の形にする（点検の表示と保存で同じものを使う）
-  const valuesOf = () => {
-    const values = {}
-    MEAS_FIELDS.forEach(([k]) => { const x = f[k].trim(); values[k] = x === '' ? null : Math.round(parseFloat(x) * 100) / 100 })
-    if (values.height && values.weight) values.bmi = Math.round((values.weight / Math.pow(values.height / 100, 2)) * 10) / 10
-    return values
-  }
+  const valuesOf = () => formValuesOf(opened.values, f, MEAS_FIELDS.map(([k]) => k))
   const issues = checkValues(valuesOf())
   const hasError = issues.some(x => x.level === 'error')
 

@@ -132,7 +132,7 @@ console.log('== A. 性別・生年月日が空の人: 保存は止めない・�
   eq(v.meas[2024].values.gripR, 30, '性別が無い人の測定値が保存されていない')
   const rd = read("src/lib/realdata.js")
   ok(/if\s*\(writeScore\)\s*\{\s*doc\.axes\s*=\s*s\.axes;\s*doc\.total\s*=\s*s\.total/.test(rd), '台帳へ点を書く条件（writeScore）が外れている')
-  ok(/const writeScore\s*=\s*!!u\s*&&\s*!!normSex\(u\.sex\)\s*&&\s*!sameValues/.test(rd), '点を書き換える条件（性別あり・測定値が変わった）が変わった')
+  ok(/const writeScore\s*=\s*!!u\s*&&\s*!!normSex\(u\.sex\)\s*&&\s*!same\b/.test(rd) && /const same = !!target && sameValues\(target\.values, values\)/.test(rd), '点を書き換える条件（性別あり・測定値が変わった）が変わった')
 }
 {
   /* 問診: 未回答に戻した設問が 0 点として残らない */

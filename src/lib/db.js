@@ -3,7 +3,7 @@
    従来のシードデモを使う（GitHub Pages のデモは無変更）。firebase SDK は動的 import で読み込むため、
    未設定時はバンドル本体に含まれない。 */
 import D from '../data/engine.js'
-import { scoreToStore } from '../data/score.js'
+import { scoreToStore, sameValues } from '../data/score.js'
 
 let CONFIG = null
 try { CONFIG = import.meta.env.VITE_FIREBASE_CONFIG ? JSON.parse(import.meta.env.VITE_FIREBASE_CONFIG) : null } catch { CONFIG = null }
@@ -337,6 +337,23 @@ export async function commitRecognition({ batchId, recognitionId, user, finalVal
      評価日キーでもう 1 通作り、同じ測定が 2 件に増えていた（1 回の測定が 2 回分に数えられ、
      提出・請求・前後比較がすべてずれる）。両方を同じキーに揃えて 1 通にする。 */
   const mid = measKeyOf(user.id, measurement.date, measurement.year)
+  /* 同じ人・同じ日の記録がもう在るとき（同じ用紙の登録し直し・固定した過去の記録）:
+     ・測定値が変わっていなければ、測定値にも点にも触らない（過去の点を付け直さない）
+     ・変わっていれば、いまの決まりの点を書き、「固定した」の印を外す
+     ・性別が無い人は採点できないので、保存してあった点を null で上書きしない
+     決まりは score.js の scoreToStore / sameValues（個別の保存・名簿の取り込みと同じ）。 */
+  const exSnap = await firestore.getDoc(firestore.doc(db, 'measurements', mid))
+  const ex = exSnap.exists() ? exSnap.data() : null
+  if (ex) {
+    const sc = scoreToStore(ex, user, measurement.values)
+    if (typeof ex.total === 'number' && sameValues(ex.values, measurement.values)) {
+      delete measurement.values; delete measurement.axes; delete measurement.total
+    } else if (!sc) {
+      delete measurement.axes; delete measurement.total
+    } else if (ex.scoreFrozenBy) {
+      measurement.scoreFrozenAt = firestore.deleteField(); measurement.scoreFrozenBy = firestore.deleteField()
+    }
+  }
   const batch = firestore.writeBatch(db)
   /* ★2026-10-02 現場報告「問診票の内容が反映されていない」の原因はここ。
      問診票(commitKclRecognition)と測定記録用紙(ここ)は **同じ文書**に入る
@@ -349,7 +366,8 @@ export async function commitRecognition({ batchId, recognitionId, user, finalVal
 
      merge: true にして問題ないことの確認:
        buildMeasurementDoc は SHEET_COLS を全部まわして values に**必ず全列**を入れる
-       （無い値は null）。axes・total・date 等も毎回すべて書く。
+       （無い値は null）。axes・total・date 等も毎回すべて書く
+       （★2026-12-22: 測定値が変わっていない登録し直しでは values・axes・total を書かない。上を参照）。
        つまり測定側の項目は毎回すべて上書きされ、古い値が残ることはない。
        merge にして守られるのは kclAnswers のような**別機能の項目だけ**。 */
   batch.set(firestore.doc(db, 'measurements', mid),
@@ -404,7 +422,10 @@ export async function importNormalized(data, onProgress) {
         const values = {}
         for (const k of MEAS_FIELDS) values[k] = (m[k] === undefined ? null : m[k])
         doc.values = values
-        const sc = scoreToStore(before[year], { sex: u.sex }, values)
+        const ex = before[year]
+        const sc = scoreToStore(ex, { sex: u.sex }, values)
+        // 測定値が変わっていなければ、測定値も書かない（保存してある値の形を変えない）
+        if (ex && typeof ex.total === 'number' && sameValues(ex.values, values)) delete doc.values
         if (sc) {
           doc.axes = sc.axes; doc.total = sc.total
           // 測定値が変わって点を付け直したら、「固定した」の印は外す（もう固定した点ではない）

@@ -43,7 +43,7 @@ export const hasValue = (v) => {
 }
 const bestOf2 = (a, b) => (hasValue(a) && hasValue(b) ? Math.max(a, b) : hasValue(a) ? a : hasValue(b) ? b : null)
 const r1 = (n) => Math.round(n * 10) / 10
-const bmiFrom = (h, w) => (h && w ? r1(w / Math.pow(h / 100, 2)) : null)
+export const bmiFrom = (h, w) => (h && w ? r1(w / Math.pow(h / 100, 2)) : null)
 
 export const isSex = (s) => s === 'M' || s === 'F'
 /* 台帳の性別の文字を M / F に寄せて読む（前後の空白・大文字小文字・全角・「男／女／男性／女性」）。
@@ -164,15 +164,60 @@ export function resolveScore(user, v, stored) {
   return { ...scoreOf(user, v), kept: false }
 }
 
-/* 測定値が同じか（左右の補い・BMI の出し方をそろえてから比べる） */
-export const sameValues = (a, b) => JSON.stringify(normValues(a)) === JSON.stringify(normValues(b))
+/* ---- 「測定値が変わったか」の比べ方（ここ 1 か所） --------------------------------
+   保存してある値の形はまちまち（数値が文字で入っている・空が null でなく未設定・BMI だけある）。
+   形の違いを「変わった」と読むと、何も直していない保存で過去の点を付け直してしまう。
+   ・"12.5" と 12.5 は同じ。空（null・未設定・''）どうしは同じ
+   ・左右の片方だけの値は、補ってから比べる
+   ・BMI は、身長・体重が両方あれば計算値どうしで比べる（保存してある BMI の端数の違いを見ない）
+   ・BMI だけある記録（身長・体重なし）は、新しい側に BMI が無ければ保存してある BMI を保ったまま比べる
+   ★丸めて比べない。0.01 でも直したら「変わった」になる（画面の丸めは formValuesOf が持ち込まない）。 */
+const numOf = (x) => (hasValue(x) ? Number(x) : null)
+const hasBoth = (o) => !!numOf(o.height) && !!numOf(o.weight)
+/* BMI だけある記録の BMI を、新しい値に引き継ぐ（入力欄に BMI が無いので、引き継がないと消える） */
+export function keepBmi(existing, v) {
+  const e = existing || {}, n = { ...(v || {}) }
+  if (!hasValue(n.bmi) && !hasBoth(n) && hasValue(e.bmi) && !hasBoth(e)) n.bmi = e.bmi
+  return n
+}
+function canonValues(v) {
+  v = v || {}
+  const c = {}
+  for (const k of ['walk5', 'walk5max', 'balR', 'balL', 'gripR', 'gripL', 'tug', 'height', 'weight']) c[k] = numOf(v[k])
+  if (c.balR === null) c.balR = c.balL; if (c.balL === null) c.balL = c.balR
+  if (c.gripR === null) c.gripR = c.gripL; if (c.gripL === null) c.gripL = c.gripR
+  c.bmi = (c.height && c.weight) ? bmiFrom(c.height, c.weight) : numOf(v.bmi)
+  return c
+}
+export const sameValues = (existing, v) => JSON.stringify(canonValues(existing)) === JSON.stringify(canonValues(keepBmi(existing, v)))
+
+/* 編集画面の入力欄（文字）→ 保存する測定値。
+   ★さわっていない欄は、保存してある値をそのまま返す（画面の 2 桁丸めを持ち込まない）。
+     身長・体重をさわっていなければ、保存してある BMI もそのまま返す。
+     これが無いと、開いて保存しただけで値が変わり、過去の点を付け直してしまう。
+   orig = 保存してある values（新しく足すときは {}）、form = 入力欄の文字、keys = 入力欄の項目。 */
+export const formTextOf = (x) => (x == null ? '' : String(x))
+export function formValuesOf(orig, form, keys) {
+  orig = orig || {}
+  const touched = (k) => form[k] !== formTextOf(orig[k])
+  const values = {}
+  for (const k of keys) {
+    const x = String(form[k] ?? '').trim()
+    if (x === '') values[k] = null
+    else if (!touched(k) && hasValue(orig[k])) values[k] = Number(orig[k])
+    else values[k] = Math.round(parseFloat(x) * 100) / 100
+  }
+  if (!touched('height') && !touched('weight') && hasValue(orig.bmi)) values.bmi = Number(orig.bmi)
+  else if (values.height && values.weight) values.bmi = bmiFrom(values.height, values.weight)
+  return values
+}
 
 /* 測定を保存するときに、点（axes / total）も一緒に保存するか。保存するならその点、しないなら null。
    ★保存した点が正（画面を開くたびの計算に頼らない）。ただし過去の点は付け直さない:
    ・性別が読めない人 … 採点できないので書かない（保存してあった点を null で上書きしない）
    ・もう点が保存してあり、測定値が 1 つも変わっていない … 書かない（過去の点・固定した点をそのまま残す）
    ・それ以外（新しい測定・測定値を直した） … いまの決まりの点を書く
-   existing = 台帳にいまある測定の中身（無ければ null）。saveMeasurement と名簿の一括取り込みが使う。 */
+   existing = 台帳にいまある測定の中身（無ければ null）。個別の保存・読み取りの本登録・名簿の一括取り込みが使う。 */
 export function scoreToStore(existing, user, v) {
   if (scoreBlock(user)) return null
   if (existing && typeof existing.total === 'number' && sameValues(existing.values, v)) return null
