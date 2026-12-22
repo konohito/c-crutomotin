@@ -185,12 +185,15 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -40%;
+  left: 0;
   width: 30%;
+  transform: translateX(-133.33%);
   background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .1), transparent);
   animation: mlg-sheen 7s ease-in-out infinite;
 }
-@keyframes mlg-sheen { 0%, 62% { left: -40%; } 100% { left: 120%; } }
+/* left ではなく transform で動かす（left だと開いている間ずっと配置の計算が走り、電池に響く）。
+   帯の幅はボタンの 30% なので、-133.33% ＝ ボタンの左 -40%、400% ＝ ボタンの 120% の位置 */
+@keyframes mlg-sheen { 0%, 62% { transform: translateX(-133.33%); } 100% { transform: translateX(400%); } }
 
 /* ---- エラー（色だけに頼らず、印と文で） ---- */
 .mlg-err {
