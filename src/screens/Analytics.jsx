@@ -86,13 +86,15 @@ export default function Analytics() {
 
   // ---- 基本チェックリスト 事業対象者の集計（報告用） ----
   const kclCount = (pool) => {
-    const c = { target: 0, total: 0, sum: 0, domains: {} }
+    const c = { target: 0, undecided: 0, total: 0, sum: 0, domains: {} }
     KCL_DOMAINS.forEach(d => { c.domains[d.id] = 0 })
     pool.forEach(u => {
       const s = kclScore(u, y)
       if (!s) return
       c.total++; c.sum += s.total
-      if (s.target) c.target++
+      // 未回答があって決められない人は、該当にも非該当にも数えない
+      if (s.target === true) c.target++
+      else if (s.target === null) c.undecided++
       KCL_DOMAINS.forEach(d => { if (s.domainCounts[d.id] > 0) c.domains[d.id]++ })
     })
     return c
@@ -284,9 +286,9 @@ export default function Analytics() {
           <div style={{ borderRadius: 10, padding: '14px 16px', background: 'var(--success-50)' }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--success-700)' }}>非該当</div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginTop: 4 }}>
-              <span className="t-num" style={{ fontSize: 28, fontWeight: 700, color: 'var(--success-700)' }}>{kclScopeC.total - kclScopeC.target}</span>
+              <span className="t-num" style={{ fontSize: 28, fontWeight: 700, color: 'var(--success-700)' }}>{kclScopeC.total - kclScopeC.target - kclScopeC.undecided}</span>
               <span style={{ fontSize: 12, color: 'var(--success-700)' }}>名</span>
-              <span className="t-num" style={{ fontSize: 13, fontWeight: 600, color: 'var(--success-700)', marginLeft: 'auto' }}>{pctOf(kclScopeC.total - kclScopeC.target, kclScopeC.total)}%</span>
+              <span className="t-num" style={{ fontSize: 13, fontWeight: 600, color: 'var(--success-700)', marginLeft: 'auto' }}>{pctOf(kclScopeC.total - kclScopeC.target - kclScopeC.undecided, kclScopeC.total)}%</span>
             </div>
           </div>
           <div style={{ borderRadius: 10, padding: '14px 16px', background: 'var(--slate-50)' }}>
@@ -294,6 +296,9 @@ export default function Analytics() {
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginTop: 4 }}>
               <span className="t-num" style={{ fontSize: 28, fontWeight: 700, color: 'var(--fg-1)' }}>{kclScopeC.total}</span>
               <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>名</span>
+              {kclScopeC.undecided > 0 && (
+                <span style={{ fontSize: 12, color: 'var(--warning-700)', marginLeft: 'auto' }}>未回答があります <b className="t-num">{kclScopeC.undecided}</b> 名</span>
+              )}
             </div>
           </div>
         </div>

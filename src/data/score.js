@@ -1,0 +1,149 @@
+/* 体力測定の採点（5 つの軸の点と総合点）。★採点の式はこのファイル 1 か所だけに置く。
+   画面・保存・取り込み・見本データは、すべてここの関数を呼ぶ（式を写して書かない）。
+
+   確定した決まり（2026-12-22）
+   ・測っていない軸には点を付けない（null）。5 点にも 1 点にもしない。
+   ・総合点 = round( 測った軸の点の合計 ÷ (測った軸の数 × 5) × 100 )。
+     5 軸とも測った人は、これまでの式 round(合計 ÷ 25 × 100) と必ず同じ点になる。
+   ・1 軸も測っていなければ総合点は無し（null。画面では「—」）。
+   ・体格（BMI）は、身長と体重のどちらかが無ければ測っていない扱い。
+   ・性別か生年月日が入っていない人は採点しない（どの軸も null・総合点も null）。
+   ・過去の記録は計算し直さない（resolveScore を参照）。
+
+   このファイルは何も import しない（検査から素の node で読めるようにするため）。 */
+
+export const AXIS_IDS = ['walk', 'balance', 'grip', 'mobility', 'body']
+
+const TH = {
+  // walk の閾値は 1m あたりの秒数(歩行速度の逆数。0.75 秒/m ≒ 1.33m/s)。
+  // 記録用紙・実データの walk5 は「5m 合計の秒数」なので、採点時に 5 で割って比較する
+  walk:  { M: [1.4, 1.0, 0.85, 0.7], F: [1.5, 1.1, 0.9, 0.75] },  // low better(秒/m)
+  balance: { M: [3, 10, 25, 50], F: [3, 8, 20, 45] },              // high better
+  grip:  { M: [26, 30, 34, 38], F: [16, 19, 22, 25] },             // high better
+  mobility: { M: [12, 9, 7.5, 6], F: [13, 9.5, 8, 6.5] },          // low better
+}
+function score4(t, v, low) {
+  if (low) return v <= t[3] ? 5 : v <= t[2] ? 4 : v <= t[1] ? 3 : v <= t[0] ? 2 : 1
+  return v >= t[3] ? 5 : v >= t[2] ? 4 : v >= t[1] ? 3 : v >= t[0] ? 2 : 1
+}
+function bmiScore(bmi) {
+  const d = Math.abs(bmi - 22)
+  return d <= 1.5 ? 5 : d <= 3 ? 4 : d <= 4.5 ? 3 : d <= 6.5 ? 2 : 1
+}
+
+// 値が入っているか。0 は「測った結果が 0」なので入っている扱い（欠測ではない）
+export const hasValue = (v) => v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v))
+const bestOf2 = (a, b) => (hasValue(a) && hasValue(b) ? Math.max(a, b) : hasValue(a) ? a : hasValue(b) ? b : null)
+const r1 = (n) => Math.round(n * 10) / 10
+const bmiFrom = (h, w) => (h && w ? r1(w / Math.pow(h / 100, 2)) : null)
+
+export const isSex = (s) => s === 'M' || s === 'F'
+export const sexLabelOf = (s) => (s === 'M' ? '男' : s === 'F' ? '女' : '')
+
+/* 生年月日の文字から生まれた年を読む。読めなければ null（★1950 などで埋めない）。 */
+export function birthYearOf(sv) {
+  const s = String(sv == null ? '' : sv)
+  let m = s.match(/(\d{4})/); if (m) return +m[1]
+  m = s.match(/[SsＳ昭]\D*(\d{1,2})/); if (m) return 1925 + +m[1]
+  m = s.match(/[TtＴ大]\D*(\d{1,2})/); if (m) return 1911 + +m[1]
+  return null
+}
+export const hasBirth = (u) => !!(u && (u.birth || birthYearOf(u.birthDate)))
+
+/* 採点できない理由（画面にそのまま出す文）。採点できるなら ''。 */
+export function scoreBlock(u) {
+  const noSex = !u || !isSex(u.sex)
+  const noBirth = !hasBirth(u)
+  if (noSex && noBirth) return '性別と生年月日を入れてください'
+  if (noSex) return '性別を入れてください'
+  if (noBirth) return '生年月日を入れてください'
+  return ''
+}
+
+const emptyAxes = () => ({ walk: null, balance: null, grip: null, mobility: null, body: null })
+
+/* 5 つの軸の点。測っていない軸は null。性別が無ければ全部 null。 */
+export function axesOf(sex, v) {
+  if (!isSex(sex) || !v) return emptyAxes()
+  const bal = bestOf2(v.balR, v.balL)
+  const grip = bestOf2(v.gripR, v.gripL)
+  const bmi = hasValue(v.height) && hasValue(v.weight)
+    ? (hasValue(v.bmi) ? Number(v.bmi) : bmiFrom(Number(v.height), Number(v.weight)))
+    : null
+  return {
+    walk: hasValue(v.walk5) ? score4(TH.walk[sex], v.walk5 / 5, true) : null, // 5m 合計秒 → 秒/m(例: 3.0秒 → 0.6 → 5点)
+    balance: bal !== null ? score4(TH.balance[sex], bal, false) : null,
+    grip: grip !== null ? score4(TH.grip[sex], grip, false) : null,
+    mobility: hasValue(v.tug) ? score4(TH.mobility[sex], v.tug, true) : null,
+    body: bmi !== null ? bmiScore(bmi) : null,
+  }
+}
+
+export const measuredAxes = (axes) => AXIS_IDS.filter(k => axes && typeof axes[k] === 'number')
+
+/* 総合点。測った軸だけで 100 点満点に直す。1 軸も無ければ null。 */
+export function totalOf(axes) {
+  const ks = measuredAxes(axes)
+  if (!ks.length) return null
+  const sum = ks.reduce((a, k) => a + axes[k], 0)
+  return Math.round((sum / (ks.length * 5)) * 100)
+}
+
+/* 測定値の形をそろえる（左右の片方だけ測ったときは良い方として両方に入れる・BMI は身長体重から）。 */
+export function normValues(v) {
+  v = v || {}
+  return {
+    walk5: v.walk5 ?? null, walk5max: v.walk5max ?? null,
+    balR: v.balR ?? v.balL ?? null, balL: v.balL ?? v.balR ?? null,
+    gripR: v.gripR ?? v.gripL ?? null, gripL: v.gripL ?? v.gripR ?? null,
+    tug: v.tug ?? null, height: v.height ?? null, weight: v.weight ?? null,
+    bmi: v.bmi ?? bmiFrom(v.height, v.weight),
+  }
+}
+
+/* 採点する。user は { sex, birth, birthDate } を持つもの。
+   戻り値: { values, axes, total }。採点できない人は axes が全部 null・total が null。 */
+export function scoreOf(user, v) {
+  const values = normValues(v)
+  if (scoreBlock(user)) return { values, axes: emptyAxes(), total: null }
+  const axes = axesOf(user.sex, values)
+  return { values, axes, total: totalOf(axes) }
+}
+
+/* ---- 過去の記録を計算し直さないための照合 ------------------------------------
+   2026-12-22 より前の式。測っていない軸にも点が付く（歩行・複合動作は 5 点、ほかは 1 点）。
+   ★新しい採点には使わない。保存済みの点が「当時の式で付けた点のまま」かを確かめるためだけに残す。 */
+export function legacyScoreOf(sex, v) {
+  const vv = normValues(v)
+  try {
+    const axes = {
+      walk: score4(TH.walk[sex], vv.walk5 / 5, true),
+      balance: score4(TH.balance[sex], Math.max(vv.balR, vv.balL), false),
+      grip: score4(TH.grip[sex], Math.max(vv.gripR, vv.gripL), false),
+      mobility: score4(TH.mobility[sex], vv.tug, true),
+      body: bmiScore(vv.bmi),
+    }
+    return { values: vv, axes, total: Math.round(((axes.walk + axes.balance + axes.grip + axes.mobility + axes.body) / 25) * 100) }
+  } catch {
+    return { values: vv, axes: { walk: 1, balance: 1, grip: 1, mobility: 1, body: 1 }, total: 0 }
+  }
+}
+
+const sameAxes = (a, b) => !!a && !!b && AXIS_IDS.every(k => a[k] === b[k])
+
+/* 画面に出す点を決める。
+   stored = 記録に保存してある { axes, total }（無ければ null）。
+   ・保存してある点が、いまの測定値を当時の式で採点した結果と同じ
+       → 過去の記録。保存してある点をそのまま出す（計算し直さない）。
+   ・保存してある点が無い、または測定値をあとから直していて点が古い
+       → いまの決まりで採点する。
+   戻り値: { values, axes, total, kept }（kept=true は保存してある点をそのまま出した） */
+export function resolveScore(user, v, stored) {
+  if (stored && typeof stored.total === 'number' && stored.axes) {
+    const old = legacyScoreOf(user ? user.sex : undefined, v)
+    if (old.total === stored.total && sameAxes(old.axes, stored.axes)) {
+      return { values: old.values, axes: { ...stored.axes }, total: stored.total, kept: true }
+    }
+  }
+  return { ...scoreOf(user, v), kept: false }
+}

@@ -138,7 +138,7 @@ function BookScreen({ u }) {
           </div>
           <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
             <span className="chip t-num" style={{ height: 21, fontSize: 11 }}>ID {u.id}</span>
-            <span className="chip" style={{ height: 21, fontSize: 11 }}><span className="t-num">{u.age}</span> 歳</span>
+            <span className="chip" style={{ height: 21, fontSize: 11 }}><span className="t-num">{u.age != null ? u.age : '—'}</span> 歳</span>
             <span className="chip" style={{ height: 21, fontSize: 11 }}>{u.muniName}{u.venueName ? ' · ' + u.venueName : ''}</span>
           </div>
         </div>

@@ -27,7 +27,7 @@ function BodyTable({ u, large = false }) {
   const rows = items.map(col => [col.label + '（' + col.unit + '）', (y) => u.meas[y] ? D.fmt(u.meas[y].values[col.id], col.dec) : ''])
     .concat([
       ['BMI', (y) => u.meas[y] ? D.fmt(u.meas[y].values.bmi, 1) : ''],
-      ['総合スコア', (y) => u.meas[y] ? u.meas[y].total + ' 点' : ''],
+      ['総合スコア', (y) => u.meas[y] ? (u.meas[y].total != null ? u.meas[y].total + ' 点' : '—') : ''],
       ['基本チェックリスト', (y) => { const sc = kclScore(u, y); return sc ? sc.total + ' 点' : '—' }],
     ])
   return (

@@ -2,7 +2,8 @@
    VITE_FIREBASE_CONFIG があり、認証済みで、Firestore に users がある場合のみ実データを使う。
    未設定・データ無しなら false を返し、従来のシードデモのまま。
    個人情報を含むため、実データはログイン内（認証後）でのみ読み込む。 */
-import D, { axesOf, setUsers, replaceMunis, setYears } from '../data/engine.js'
+import D, { setUsers, replaceMunis, setYears } from '../data/engine.js'
+import { scoreOf, resolveScore, isSex, sexLabelOf, birthYearOf } from '../data/score.js'
 import { dbEnabled, getFs } from './db.js'
 import { assertSavable, assertSmiSavable } from './validate.js'
 import { createUserWithFreshId } from './userId.js'
@@ -15,23 +16,19 @@ export const realDataEnabled = () => dbEnabled()
 const _unassigned = []
 export const unassignedMeasurements = () => _unassigned.slice()
 
-// 測定値（欠測を左右で補完）→ 5領域スコアと総合スコアを算出
-function scoreOf(sex, v) {
-  const vv = {
-    walk5: v.walk5 ?? null, walk5max: v.walk5max ?? null,
-    balR: v.balR ?? v.balL ?? null, balL: v.balL ?? v.balR ?? null,
-    gripR: v.gripR ?? v.gripL ?? null, gripL: v.gripL ?? v.gripR ?? null,
-    tug: v.tug ?? null, height: v.height ?? null, weight: v.weight ?? null,
-    bmi: v.bmi ?? ((v.height && v.weight) ? Math.round((v.weight / Math.pow(v.height / 100, 2)) * 10) / 10 : null),
-  }
-  let axes, total
-  try {
-    axes = axesOf(sex, vv)
-    total = Math.round(((axes.walk + axes.balance + axes.grip + axes.mobility + axes.body) / 25) * 100)
-  } catch {
-    axes = { walk: 1, balance: 1, grip: 1, mobility: 1, body: 1 }; total = 0
-  }
-  return { values: vv, axes, total }
+/* 採点は src/data/score.js の 1 か所（scoreOf / resolveScore）。ここに式を書かない。
+   保存してある点（axes / total）を持つ過去の記録は、その点をそのまま出す（計算し直さない）。 */
+const storedOf = (m) => ((m && (m.axes || typeof m.total === 'number')) ? { axes: m.axes || null, total: typeof m.total === 'number' ? m.total : null } : null)
+
+/* 性別・生年月日を直したあと、その人の記録の点を出し直す（保存してある過去の点はそのまま）。 */
+export function rescoreUser(u) {
+  if (!u) return
+  const recs = new Set([...(u.series || []), ...Object.values(u.meas || {})])
+  recs.forEach(r => {
+    if (!r || !r.values) return
+    const s = resolveScore(u, r.values, r.stored || null)
+    r.axes = s.axes; r.total = s.total
+  })
 }
 
 /* 測定ドキュメント ID。
@@ -104,7 +101,13 @@ export function isInbodyOnlyRecord(m) {
 
 // Firestore の user ドキュメント + 測定群 → エンジン形式の利用者オブジェクト
 // (電子手帳のポータル読み込み(techo.js)からも使う)
+/* 以前は生年月日が空のとき「—」という文字を保存していた。読むときは空として扱う
+   （台帳の値は書き換えない。提出物に「—」が出るのを防ぐ）。 */
+const cleanBirthDate = (s) => { const t = String(s || '').trim(); return t === '—' || t === '-' ? '' : t }
+
 export function toEngineUser(u, measList) {
+  /* 性別・生年月日が入っていない人は、空のまま持つ（女・1950 年などで埋めない）。 */
+  const who = { sex: isSex(u.sex) ? u.sex : '', birth: u.birth || null, birthDate: cleanBirthDate(u.birthDate) }
   const meas = {}, inbody = {}, kcl = {}, series = []
   for (const m of measList) {
     // 評価年の修正で別年度に移した元ドキュメント。監査のため残すが表示・集計には使わない
@@ -125,9 +128,9 @@ export function toEngineUser(u, measList) {
     // 問診票の実回答(kclAnswers)。kihon.js の kclScore が読む raw 形式に変換する
     if (m.kclAnswers) kcl[m.year] = { raw: { ...((kcl[m.year] || {}).raw || {}), ...m.kclAnswers }, date: m.date || null }
     if (isInbodyOnlyRecord(m)) continue
-    const s = scoreOf(u.sex, m.values || {})
+    const s = resolveScore(who, m.values || {}, storedOf(m))
     series.push({
-      ...s, date: m.date || null, review: !!m.review,
+      values: s.values, axes: s.axes, total: s.total, stored: storedOf(m), date: m.date || null, review: !!m.review,
       year: Number(m.year), key: m._id || measKey(u.id, m.date, m.year),
       source: m.source || '',
       /* 測定の目的。'cType' = 短期集中予防サービス（通所型サービスC）の介入前後の測定、
@@ -153,8 +156,8 @@ export function toEngineUser(u, measList) {
   const years = Object.keys(meas).map(Number)
   return {
     id: u.id, name: u.name || '', kana: u.kana || '',
-    sex: u.sex || 'F', sexLabel: u.sex === 'M' ? '男' : '女',
-    birth: u.birth || null, birthDate: u.birthDate || '',
+    sex: who.sex, sexLabel: sexLabelOf(who.sex),
+    birth: u.birth || null, birthDate: cleanBirthDate(u.birthDate),
     age: u.birth ? (D.CUR - u.birth) : (u.age || null),
     muni: u.muni || 'kashima', muniName: u.muniName || '嘉島町', region: u.region || '嘉島町圏域',
     venueCode: u.venueCode || 900, venueName: u.ward || u.venueName || '',
@@ -203,11 +206,12 @@ export async function saveUserFields(id, patch, districtChange = 'fix') {
   /* 先に台帳へ保存し、保存できてから画面の名簿を直す。
      以前は先に名簿を書き換えていたため、保存に失敗しても画面には直した内容が出ていた
      （「保存に失敗しました」と出ているのに直って見え、読み込み直すと元に戻る）。 */
-  let newBirth = u ? u.birth : null
-  if (patch.birthDate !== undefined) {
-    const y = parseInt(String(patch.birthDate).slice(0, 4), 10)
-    if (y) newBirth = y
-  }
+  /* 生年月日を書き換えたときだけ、生まれた年も合わせる。消したら生まれた年も空にする
+     （1950 年などで埋めない）。生年月日に触っていない保存では、生まれた年は動かさない。 */
+  let newBirth = u ? (u.birth ?? null) : null
+  const birthChanged = patch.birthDate !== undefined && (!u || String(patch.birthDate) !== String(u.birthDate || ''))
+  if (birthChanged) newBirth = birthYearOf(patch.birthDate)
+  const sexChanged = patch.sex !== undefined && (!u || patch.sex !== u.sex)
   if (dbEnabled()) {
     const { fs, db } = await getFs()
     const doc = {}
@@ -216,17 +220,15 @@ export async function saveUserFields(id, patch, districtChange = 'fix') {
     }
     if (patch.muniName !== undefined) { doc.muniName = patch.muniName; doc.muni = patch.muniName }
     if (patch.venueName !== undefined) doc.ward = patch.venueName
-    if (newBirth != null) doc.birth = newBirth
+    if (birthChanged) doc.birth = newBirth
     if (history) doc.districtHistory = history
     await fs.setDoc(fs.doc(db, 'users', id), doc, { merge: true })
   }
   if (u) {
     Object.assign(u, patch)
-    if (patch.sex) u.sexLabel = patch.sex === 'M' ? '男' : '女'
-    if (patch.birthDate !== undefined) {
-      const y = parseInt(String(patch.birthDate).slice(0, 4), 10)
-      if (y) { u.birth = y; u.age = D.CUR - y }
-    }
+    if (patch.sex !== undefined) u.sexLabel = sexLabelOf(patch.sex)
+    if (birthChanged) { u.birth = newBirth; u.age = newBirth ? D.CUR - newBirth : null }
+    if (birthChanged || sexChanged) rescoreUser(u)
     // 市町村は名前で登録・編集する（新しい市町村名を打てば自動で選択肢に増える）。
     if (patch.muniName !== undefined) u.muni = patch.muniName
     if (history) u.districtHistory = history
@@ -236,7 +238,7 @@ export async function saveUserFields(id, patch, districtChange = 'fix') {
 // 新規利用者の文書の中身。venueName＝行政区。muni はメモリの id と一致させる（再読込後もフィルタが揃うように）。
 function userDocOf(u) {
   return {
-    name: u.name || '', kana: u.kana || '', sex: u.sex || 'F',
+    name: u.name || '', kana: u.kana || '', sex: isSex(u.sex) ? u.sex : '',
     birth: u.birth ?? null, birthDate: u.birthDate || '',
     muni: u.muni || '', muniName: u.muniName || '', region: u.region || '',
     ward: u.venueName || '', venueCode: u.venueCode ?? null,
@@ -279,7 +281,7 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
      ここが最後の砦になる。しきい値と根拠は src/lib/validate.js を参照。 */
   assertSavable(values, opts)
   const u = D.users.find(x => x.id === id)
-  const s = scoreOf(u ? u.sex : 'F', values)
+  const s = scoreOf(u, values)
   // 評価日は 0 詰めに正規化して保存する（書式のゆれで同じ日が分かれるのを防ぐ）
   let d = date === undefined ? undefined : (normDate(date) || null)
   /* opts.create=true は「過去の測定を新しく足す」とき。既存の測定を掴まないようにする。
@@ -301,6 +303,9 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
   if (dbEnabled()) {
     const { fs, db } = await getFs()
     const doc = { userId: id, year: Number(year), values: s.values }
+    /* 点も一緒に保存する（これ以降は「保存してある点」がこの記録の点になる）。
+       測定値だけ直して点が古いまま残る、を防ぐ。採点できない人（性別・生年月日なし）は null。 */
+    if (u) { doc.axes = s.axes; doc.total = s.total }
     if (d !== undefined) doc.date = d
     /* 過去の測定を足すとき、その評価日に無効化済みのドキュメントが残っていることがある
        （引っ越しや訂正のあと）。merge で書くと voided が立ったままになり、
@@ -330,8 +335,9 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
     } catch (e) { console.warn('measKeys index update failed:', e && e.message) }
   }
   if (u) {
-    const rec = target || { values: {}, axes: null, total: 0, date: null, review: false, year: Number(year), key: newKey, source: '' }
+    const rec = target || { values: {}, axes: null, total: null, date: null, review: false, year: Number(year), key: newKey, source: '' }
     rec.values = s.values; rec.axes = s.axes; rec.total = s.total
+    rec.stored = { axes: s.axes, total: s.total }
     if (d !== undefined) rec.date = d
     if (!rec.date) rec.date = null
     rec.year = Number(year); rec.key = newKey
@@ -411,7 +417,7 @@ export async function addUserMemo(id, memo) {
 export async function saveInbody(id, year, inbody, date) {
   const u = D.users.find(x => x.id === id)
   // SMI は画面に出す唯一の値なので、あり得ない値はここで止める（桁の打ち間違い対策）
-  assertSmiSavable(inbody && inbody.smi, u ? u.sex : 'F')
+  assertSmiSavable(inbody && inbody.smi, u ? u.sex : '')
   const rep = u && u.meas && u.meas[year]
   const d = normDate(date) || (rep && rep.date) || null
   const key = (rep && rep.key) || measKey(id, d, year)

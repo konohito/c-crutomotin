@@ -58,7 +58,7 @@ export default function WalkIn() {
   const [loadErr, setLoadErr] = useState('')
   // 仮登録フォーム(開いているエントリ 1 件分)
   const [openId, setOpenId] = useState('')
-  const [f, setF] = useState({ name: '', kana: '', sex: 'F', birth: '', ward: '' })
+  const [f, setF] = useState({ name: '', kana: '', sex: '', birth: '', ward: '' })
   // 原本画像(エントリIDごとにキャッシュ)と拡大表示・台帳検索
   const [imgs, setImgs] = useState({})
   const [zoomImg, setZoomImg] = useState('')
@@ -84,7 +84,7 @@ export default function WalkIn() {
   const openForm = (e) => {
     setOpenId(e.id)
     setLinkQ('')
-    setF({ name: e.ocrName || '', kana: e.ocrKana || '', sex: 'F', birth: '', ward: wards[0] || '' })
+    setF({ name: e.ocrName || '', kana: e.ocrKana || '', sex: '', birth: '', ward: wards[0] || '' })
     // 読み取り結果を編集用にコピー(二重塗り・読取不可は未回答で初期化し、職員が確定する)
     const v0 = {}
     D.SHEET_COLS.forEach(cid => { const v = e.fields && e.fields[cid] ? e.fields[cid].value : null; v0[cid] = v == null ? '' : String(v) })
@@ -209,12 +209,12 @@ export default function WalkIn() {
       // 市町村は選んだ行政区から引く。以前はマスタ先頭（利用者数の一番多い市町村）に固定されており、
       // 熊本市の行政区を選んでも市町村だけ嘉島町になる、という食い違いが起きていた
       const owner = muniOfWard(ward) || mu
-      const by = parseInt(f.birth, 10)
-      const birth = isNaN(by) ? 1950 : by
+      // 生年月日・性別が空なら空のまま登録する（1950 年・女で埋めない）
+      const birth = D.birthYearOf(f.birth)
       const u = {
         id: '', name: f.name.trim(), kana: f.kana.trim(),
-        sex: f.sex, sexLabel: f.sex === 'M' ? '男' : '女', birth,
-        birthDate: f.birth.trim() || '—', age: D.CUR - birth,
+        sex: f.sex, sexLabel: D.sexLabelOf(f.sex), birth,
+        birthDate: f.birth.trim(), age: birth ? D.CUR - birth : null,
         muni: owner.id, muniName: owner.name, region: owner.region,
         venueCode: code, venueName: ward, phone: '', careLevel: '',
         joined: D.CUR, isNew: true, walkIn: true, theta: 0, meas: {}, inbody: {}, kcl: {},
@@ -533,7 +533,7 @@ export default function WalkIn() {
                 </div>
                 <div>
                   <div className="form-label">性別</div>
-                  <Select value={f.sex} onChange={(ev) => setF({ ...f, sex: ev.target.value })} options={[{ v: 'F', l: '女' }, { v: 'M', l: '男' }]} style={{ width: '100%' }} />
+                  <Select value={f.sex} onChange={(ev) => setF({ ...f, sex: ev.target.value })} options={[{ v: '', l: '未選択' }, { v: 'F', l: '女' }, { v: 'M', l: '男' }]} style={{ width: '100%' }} />
                 </div>
                 <div>
                   <div className="form-label">生年（西暦・任意）</div>

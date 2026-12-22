@@ -31,7 +31,7 @@ export function EditUserModal() {
   const { state, set, showToast } = useStore()
   const u = D.users.find(x => x.id === state.editUser)
   const [f, setF] = useState(() => ({
-    name: u?.name || '', kana: u?.kana || '', sex: u?.sex || 'F',
+    name: u?.name || '', kana: u?.kana || '', sex: u?.sex || '',
     birthDate: u?.birthDate || '', muniName: u?.muniName || '',
     venueName: u?.venueName || '', careLevel: u?.careLevel || '', phone: u?.phone || '',
   }))
@@ -59,7 +59,7 @@ export function EditUserModal() {
         <Field label="氏名"><input className="field" value={f.name} onChange={upd('name')} /></Field>
         <Field label="ふりがな"><input className="field" value={f.kana} onChange={upd('kana')} /></Field>
         <Field label="性別">
-          <Select value={f.sex} onChange={upd('sex')} options={[{ v: 'F', l: '女' }, { v: 'M', l: '男' }]} style={{ width: '100%' }} />
+          <Select value={f.sex} onChange={upd('sex')} options={[{ v: '', l: '未選択' }, { v: 'F', l: '女' }, { v: 'M', l: '男' }]} style={{ width: '100%' }} />
         </Field>
         <Field label="生年月日" hint="例: 1947/07/30"><input className="field t-num" value={f.birthDate} onChange={upd('birthDate')} placeholder="YYYY/MM/DD" /></Field>
         <Field label="市町村" hint="新しい市町村名も入力できます">

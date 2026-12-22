@@ -110,7 +110,7 @@ export default function ReviewModal() {
                       <div className="radio-dot" style={{ width: 15, height: 15 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13, fontWeight: 600 }}>{c.u.name} <span style={{ fontWeight: 400, color: 'var(--fg-3)', fontSize: 11 }}>{c.u.kana}</span></div>
-                        <div className="t-num" style={{ fontSize: 11, color: 'var(--fg-3)' }}>ID {c.u.id} · {c.u.age}歳 · {c.u.venueName}</div>
+                        <div className="t-num" style={{ fontSize: 11, color: 'var(--fg-3)' }}>ID {c.u.id} · {c.u.age != null ? c.u.age : '—'}歳 · {c.u.venueName}</div>
                       </div>
                       <span className="t-num" style={{ fontSize: 11.5, fontWeight: 600, color: c.score >= 70 ? 'var(--success-700)' : 'var(--fg-3)' }}>一致 {c.score}%</span>
                     </div>

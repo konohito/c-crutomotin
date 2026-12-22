@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import D from './data/engine.js'
-import { csvSplit, parseBirthYear } from './lib/helpers.js'
+import { csvSplit } from './lib/helpers.js'
 import { dbEnabled } from './lib/db.js'
 import { createUserDoc, createUserWithNewId, saveUserFields, saveMeasurement, saveInbody, measKey } from './lib/realdata.js'
 import { failText } from './lib/errmsg.js'
@@ -59,7 +59,7 @@ const initialState = {
   expYear: D.CUR, expScope: 'all', expWard: 'all', expMeasuredOnly: true, expFrail: true, expInbody: true, expKcl: true, expFormat: 'std', expAutoComment: false,
   // メモ / CSV / 新規登録
   memos: {}, memoDraft: '', csvMuni: 'sakuragawa', csvDrag: false,
-  regOpen: false, regName: '', regKana: '', regBirth: '', regSex: 'F', regMuni: 'sakuragawa', regWard: '', regCare: '', regPhone: '', regError: '',
+  regOpen: false, regName: '', regKana: '', regBirth: '', regSex: '', regMuni: 'sakuragawa', regWard: '', regCare: '', regPhone: '', regError: '',
   toast: null,
   // グラフの年表示（era=令和 / west=西暦）
   yearFmt: 'era',
@@ -274,14 +274,16 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
     const id = val(iId).replace(/[^\d]/g, '')
     let u = (id && D.users.find(x => x.id === id)) || D.users.find(x => x.name.replace(/[\s　]/g, '') === name)
     const sexRaw = val(iSex)
-    const sex = /女|F/i.test(sexRaw) ? 'F' : (/男|M/i.test(sexRaw) ? 'M' : 'F')
+    // 性別が書いていない行は空のまま取り込む（女と決めつけない）
+    const sex = /女|F/i.test(sexRaw) ? 'F' : (/男|M/i.test(sexRaw) ? 'M' : '')
     let isNewRow = false
     if (!u) {
       const code = mu.venues[0][0]
-      const by = parseBirthYear(val(iBirth))
+      // 生年月日が読めない行は空のまま取り込む（1950 年で埋めない）
+      const by = D.birthYearOf(val(iBirth))
       u = {
         id: id || '', name, kana: val(iKana) || '', sex,
-        sexLabel: sex === 'M' ? '男' : '女', birth: by, birthDate: val(iBirth) || '—', age: D.CUR - by,
+        sexLabel: D.sexLabelOf(sex), birth: by, birthDate: val(iBirth) || '', age: by ? D.CUR - by : null,
         muni: mu.id, muniName: mu.name, region: mu.region, venueCode: code, venueName: mu.venues[0][1],
         phone: val(iTel), joined: D.CUR, isNew: true, theta: 0, meas: {}, inbody: {}, kcl: {},
       }
@@ -328,10 +330,9 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
            これをやると開始時の記録が消える。 */
         if (live) await saveMeasurement(u.id, D.CUR, v, D.TODAY, measKey(u.id, D.TODAY, D.CUR))
         else {
-          const bmi = height && weight ? Math.round((weight / Math.pow(height / 100, 2)) * 10) / 10 : 22
-          const vv = { ...v, bmi }
-          const ax = D.axesOf(u.sex, vv)
-          u.meas[D.CUR] = { values: vv, axes: ax, total: Math.round(((ax.walk + ax.balance + ax.grip + ax.mobility + ax.body) / 25) * 100), date: D.TODAY }
+          // 身長か体重が無ければ BMI は空のまま（22 で埋めない）。採点は score.js の 1 か所
+          const sc = D.scoreOf(u, v)
+          u.meas[D.CUR] = { values: sc.values, axes: sc.axes, total: sc.total, date: D.TODAY }
           D.ensureKcl(u, D.CUR, D.TODAY)
         }
         measN++

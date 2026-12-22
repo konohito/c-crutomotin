@@ -75,7 +75,7 @@ function BodyRecordPage({ user }) {
   const rows = items.map(col => [col.label + '（' + col.unit + '）', (y) => val(y, m => D.fmt(m.values[col.id], col.dec))])
     .concat([
       ['BMI', (y) => val(y, m => D.fmt(m.values.bmi, 1))],
-      ['総合スコア（100点満点）', (y) => val(y, m => m.total + ' 点')],
+      ['総合スコア（100点満点）', (y) => val(y, m => (m.total != null ? m.total + ' 点' : '—'))],
       ['基本チェックリスト（25点満点）', (y) => { const sc = user && y ? kclScore(user, y) : null; return sc ? sc.total + ' 点' : '' }],
     ])
   return (
@@ -141,7 +141,7 @@ function RecordPages(user) {
       <Li fs={15}>体調がすぐれない日が続くときは、かかりつけ医や相談窓口（資料集に一覧）に相談を。</Li>
       <H2>私の基本情報・緊急連絡先</H2>
       <WLine label="ふりがな / 氏名" w={130} value={user ? user.kana + '　' + user.name : ''} />
-      <WLine label="参加者ID / 生年月日" w={150} value={user ? user.id + '　　' + user.birthDate + '（' + user.age + ' 歳）' : ''} />
+      <WLine label="参加者ID / 生年月日" w={150} value={user ? user.id + '　　' + (user.birthDate || '') + (user.age != null ? '（' + user.age + ' 歳）' : '') : ''} />
       <WLine label="住所" w={130} value={user ? user.muniName + '　' + (user.venueName || '') : ''} />
       <WLine label="電話番号" w={130} value={user ? user.phone : ''} />
       <WLine label="かかりつけ医" w={130} />

@@ -41,7 +41,8 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ ' + m) }
 const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}（期待 ${JSON.stringify(b)} / 実際 ${JSON.stringify(a)}）`)
 
 /* 利用者と測定を組み立てる小道具（氏名は使わない） */
-const USER = { id: '10001', sex: 'F', name: '', kana: '' }
+/* ★2026-12-22: 性別・生年月日が入っていない人は採点しない決まりになったので、両方入れておく */
+const USER = { id: '10001', sex: 'F', birth: 1948, birthDate: '1948/01/01', name: '', kana: '' }
 const FIT = { walk5: 4.2, walk5max: 3.1, balR: 30, balL: 30, gripR: 22, gripL: 22, tug: 7.5 }
 const BODY = { height: 150, weight: 48, bmi: 21.3 }
 const rec = (over = {}) => ({ userId: USER.id, year: 2025, date: '2025/11/10', values: { ...BODY }, ...over })

@@ -44,12 +44,12 @@ export default function RegisterModal() {
     const matched = ward ? (mu.venues || []).find(v => v[1] === ward) : null
     const code = wardIdCode(ward) ?? (matched ? matched[0] : (mu.venues && mu.venues[0] ? mu.venues[0][0] : 900))
     const venueName = ward || (mu.venues && mu.venues[0] ? mu.venues[0][1] : '')
-    const by = parseInt(state.regBirth, 10)
-    const birth = isNaN(by) ? 1950 : by
+    // 生年月日・性別が空なら空のまま登録する（1950 年・女で埋めない）
+    const birth = D.birthYearOf(state.regBirth)
     const u = {
       id: '', name: state.regName.trim(), kana: state.regKana.trim(),
-      sex: state.regSex, sexLabel: state.regSex === 'M' ? '男' : '女', birth,
-      birthDate: state.regBirth.trim() || '—', age: D.CUR - birth,
+      sex: state.regSex, sexLabel: D.sexLabelOf(state.regSex), birth,
+      birthDate: state.regBirth.trim(), age: birth ? D.CUR - birth : null,
       muni: mu.id, muniName: mu.name, region: mu.region,
       venueCode: code, venueName, phone: state.regPhone.trim(),
       careLevel: state.regCare || '',
@@ -68,7 +68,7 @@ export default function RegisterModal() {
     }
     D.users.push(u)
     set(s => ({
-      regOpen: false, regName: '', regKana: '', regBirth: '', regPhone: '', regWard: '', regCare: '',
+      regOpen: false, regName: '', regKana: '', regBirth: '', regSex: '', regPhone: '', regWard: '', regCare: '',
       screen: 'ros', rosMuni: 'all', rosRegion: 'all', rosWard: 'all', rosStatus: 'new', rosSort: 'id', rosPage: 0,
       rev: s.rev + 1,
     }))
@@ -102,8 +102,8 @@ export default function RegisterModal() {
           </Field>
           <Field label="性別">
             <div style={{ display: 'flex', gap: 6 }}>
-              <button style={sexBtn(state.regSex === 'F')} onClick={() => set({ regSex: 'F' })}>女</button>
-              <button style={sexBtn(state.regSex === 'M')} onClick={() => set({ regSex: 'M' })}>男</button>
+              <button style={sexBtn(state.regSex === 'F')} onClick={() => set({ regSex: state.regSex === 'F' ? '' : 'F' })}>女</button>
+              <button style={sexBtn(state.regSex === 'M')} onClick={() => set({ regSex: state.regSex === 'M' ? '' : 'M' })}>男</button>
             </div>
           </Field>
         </div>

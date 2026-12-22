@@ -297,8 +297,9 @@ export function buildMeasurementDoc(user, finalValues, meta = {}) {
   if (v.gripR === null && v.gripL !== null) v.gripR = v.gripL
   if (v.gripL === null && v.gripR !== null) v.gripL = v.gripR
   v.bmi = (v.height && v.weight) ? Math.round((v.weight / Math.pow(v.height / 100, 2)) * 10) / 10 : null
-  const ax = D.axesOf(user.sex, v)
-  const total = Math.round(((ax.walk + ax.balance + ax.grip + ax.mobility + ax.body) / 25) * 100)
+  // 採点は score.js の 1 か所。測っていない軸は null、採点できない人（性別・生年月日なし）は total も null
+  const sc = D.scoreOf(user, v)
+  const ax = sc.axes, total = sc.total
   return {
     userId: user.id, year: meta.year || D.CUR, venueCode: user.venueCode,
     date: normDate(meta.date) || D.TODAY, values: v, axes: ax, total,
