@@ -56,6 +56,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
+  padding: 40px 48px; /* clamp() が効かない古い端末用 */
   padding: 40px clamp(24px, 6vw, 76px);
   min-width: 0;
 }
@@ -71,13 +72,13 @@
   color: var(--mlg-sub);
   display: flex;
   align-items: center;
-  gap: 12px;
   margin: 0;
 }
 .mlg-eyebrow::after {
   content: "";
   height: 1px;
   flex: 1;
+  margin-left: 12px; /* flex の gap が効かない古い端末でも空くよう margin で */
   background: var(--mlg-line);
 }
 .mlg-name {
@@ -159,8 +160,8 @@
 .mlg-btn:disabled {
   cursor: default;
   filter: none;
-  background: #8C5A44;
-  border-color: #8C5A44;
+  background: #6F7482; /* 色みだけでなく明るさでも見分けられる灰色。白文字との比 4.67 */
+  border-color: #6F7482;
 }
 .mlg-btn-ghost {
   width: auto;
@@ -177,7 +178,8 @@
   box-shadow: none;
 }
 .mlg .mlg-btn:focus-visible { border-radius: var(--mlg-r); }
-/* ボタンを横切るゆっくりした光（文字盤の反射）。押せないあいだは出さない */
+/* ボタンを横切るゆっくりした光（文字盤の反射）。押せないあいだは出さない。
+   いちばん明るい所でも白文字との比が 4.5 を割らない強さ（.1 で 4.92）にしてある */
 .mlg-btn-main:not(:disabled)::after {
   content: "";
   position: absolute;
@@ -185,7 +187,7 @@
   bottom: 0;
   left: -40%;
   width: 30%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .26), transparent);
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .1), transparent);
   animation: mlg-sheen 7s ease-in-out infinite;
 }
 @keyframes mlg-sheen { 0%, 62% { left: -40%; } 100% { left: 120%; } }
@@ -194,7 +196,6 @@
 .mlg-err {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
   margin: 0 0 14px;
   padding: 10px 14px;
   border: 1px solid var(--mlg-line);
@@ -211,7 +212,7 @@
   width: 20px;
   height: 20px;
   flex: none;
-  margin-top: 2px;
+  margin: 2px 10px 0 0;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
