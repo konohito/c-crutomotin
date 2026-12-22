@@ -130,7 +130,7 @@ export function toEngineUser(u, measList) {
     if (isInbodyOnlyRecord(m)) continue
     const s = resolveScore(who, m.values || {}, storedOf(m))
     series.push({
-      values: s.values, axes: s.axes, total: s.total, stored: storedOf(m), date: m.date || null, review: !!m.review,
+      values: s.values, axes: s.axes, total: s.total, stored: storedOf(m), frozenBy: m.scoreFrozenBy || '', date: m.date || null, review: !!m.review,
       year: Number(m.year), key: m._id || measKey(u.id, m.date, m.year),
       source: m.source || '',
       /* 測定の目的。'cType' = 短期集中予防サービス（通所型サービスC）の介入前後の測定、
@@ -312,7 +312,12 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
     const doc = { userId: id, year: Number(year), values: s.values }
     /* 点も一緒に保存する（これ以降は「保存してある点」がこの記録の点になる）。
        測定値だけ直して点が古いまま残る、を防ぐ。writeScore の決まりは上を参照。 */
-    if (writeScore) { doc.axes = s.axes; doc.total = s.total }
+    if (writeScore) {
+      doc.axes = s.axes; doc.total = s.total
+      /* 配信前に固定した過去の点（scripts/freeze-past-scores.mjs）を付け直したら、
+         「固定した」の印は外す（もう固定した点ではない。戻す道具もこの記録には触らなくなる） */
+      if (target && target.frozenBy) { doc.scoreFrozenAt = fs.deleteField(); doc.scoreFrozenBy = fs.deleteField() }
+    }
     if (d !== undefined) doc.date = d
     /* 過去の測定を足すとき、その評価日に無効化済みのドキュメントが残っていることがある
        （引っ越しや訂正のあと）。merge で書くと voided が立ったままになり、
@@ -347,6 +352,7 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
     if (writeScore) {
       rec.axes = s.axes; rec.total = s.total
       rec.stored = { axes: s.axes, total: s.total }
+      rec.frozenBy = ''
     } else {
       // 点を保存し直していないので、保存してある点（あれば）から出し直すだけ
       const r = resolveScore(u, s.values, rec.stored || null)

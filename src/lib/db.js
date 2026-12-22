@@ -3,6 +3,7 @@
    従来のシードデモを使う（GitHub Pages のデモは無変更）。firebase SDK は動的 import で読み込むため、
    未設定時はバンドル本体に含まれない。 */
 import D from '../data/engine.js'
+import { scoreToStore } from '../data/score.js'
 
 let CONFIG = null
 try { CONFIG = import.meta.env.VITE_FIREBASE_CONFIG ? JSON.parse(import.meta.env.VITE_FIREBASE_CONFIG) : null } catch { CONFIG = null }
@@ -297,7 +298,7 @@ export function buildMeasurementDoc(user, finalValues, meta = {}) {
   if (v.gripR === null && v.gripL !== null) v.gripR = v.gripL
   if (v.gripL === null && v.gripR !== null) v.gripL = v.gripR
   v.bmi = (v.height && v.weight) ? Math.round((v.weight / Math.pow(v.height / 100, 2)) * 10) / 10 : null
-  // 採点は score.js の 1 か所。測っていない軸は null、採点できない人（性別・生年月日なし）は total も null
+  // 採点は score.js の 1 か所。測っていない軸は null、採点できない人（性別なし）は total も null
   const sc = D.scoreOf(user, v)
   const ax = sc.axes, total = sc.total
   return {
@@ -385,6 +386,13 @@ export async function importNormalized(data, onProgress) {
     users++; if (++n >= 400) await flush()
 
     const yearsAll = new Set([...Object.keys(u.meas || {}), ...Object.keys(u.kcl || {})])
+    /* 点も一緒に保存する（保存した点が正）。ただし、もう点がある記録で測定値が変わっていなければ
+       触らない（過去の点・固定した点を、取り込み直しのついでに付け直さない）。そのために先に読む。 */
+    const before = {}
+    await Promise.all([...yearsAll].filter(y => (u.meas || {})[y]).map(async (y) => {
+      const snap = await fs.getDoc(fs.doc(db, 'measurements', `${u.id}_${y}`))
+      before[y] = snap.exists() ? snap.data() : null
+    }))
     for (const year of yearsAll) {
       const m = (u.meas || {})[year] || {}
       const doc = {
@@ -396,6 +404,12 @@ export async function importNormalized(data, onProgress) {
         const values = {}
         for (const k of MEAS_FIELDS) values[k] = (m[k] === undefined ? null : m[k])
         doc.values = values
+        const sc = scoreToStore(before[year], { sex: u.sex }, values)
+        if (sc) {
+          doc.axes = sc.axes; doc.total = sc.total
+          // 測定値が変わって点を付け直したら、「固定した」の印は外す（もう固定した点ではない）
+          if (before[year] && before[year].scoreFrozenBy) { doc.scoreFrozenAt = fs.deleteField(); doc.scoreFrozenBy = fs.deleteField() }
+        }
       } else {
         doc.inbodyOnly = true   // 体力測定なし(KCL のみ)の年はスコア・参加年に数えない
       }

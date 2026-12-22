@@ -163,3 +163,19 @@ export function resolveScore(user, v, stored) {
   }
   return { ...scoreOf(user, v), kept: false }
 }
+
+/* 測定値が同じか（左右の補い・BMI の出し方をそろえてから比べる） */
+export const sameValues = (a, b) => JSON.stringify(normValues(a)) === JSON.stringify(normValues(b))
+
+/* 測定を保存するときに、点（axes / total）も一緒に保存するか。保存するならその点、しないなら null。
+   ★保存した点が正（画面を開くたびの計算に頼らない）。ただし過去の点は付け直さない:
+   ・性別が読めない人 … 採点できないので書かない（保存してあった点を null で上書きしない）
+   ・もう点が保存してあり、測定値が 1 つも変わっていない … 書かない（過去の点・固定した点をそのまま残す）
+   ・それ以外（新しい測定・測定値を直した） … いまの決まりの点を書く
+   existing = 台帳にいまある測定の中身（無ければ null）。saveMeasurement と名簿の一括取り込みが使う。 */
+export function scoreToStore(existing, user, v) {
+  if (scoreBlock(user)) return null
+  if (existing && typeof existing.total === 'number' && sameValues(existing.values, v)) return null
+  const s = scoreOf(user, v)
+  return { axes: s.axes, total: s.total }
+}
