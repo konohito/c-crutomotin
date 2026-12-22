@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import D from './data/engine.js'
 import { csvSplit, parseBirthYear } from './lib/helpers.js'
 import { dbEnabled } from './lib/db.js'
-import { createUserDoc, saveUserFields, saveMeasurement, saveInbody, measKey } from './lib/realdata.js'
+import { createUserDoc, createUserWithNewId, saveUserFields, saveMeasurement, saveInbody, measKey } from './lib/realdata.js'
 
 // 読み取り設定（プロトタイプの props 相当）
 export const CONF_THRESHOLD = 80  // 信頼度しきい値(%)
@@ -276,7 +276,7 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
       const code = mu.venues[0][0]
       const by = parseBirthYear(val(iBirth))
       u = {
-        id: id || D.newUserId(code), name, kana: val(iKana) || '', sex,
+        id: id || '', name, kana: val(iKana) || '', sex,
         sexLabel: sex === 'M' ? '男' : '女', birth: by, birthDate: val(iBirth) || '—', age: D.CUR - by,
         muni: mu.id, muniName: mu.name, region: mu.region, venueCode: code, venueName: mu.venues[0][1],
         phone: val(iTel), joined: D.CUR, isNew: true, theta: 0, meas: {}, inbody: {}, kcl: {},
@@ -287,7 +287,10 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
     // （画面にだけ出て翌日に消える、という状態を作らないため）。
     try {
       if (isNewRow) {
-        if (live) await createUserDoc(u)
+        /* ID が書いていない行は、保存と同時に採番する（同時に登録している別の端末と
+           同じ番号にならないように）。ID が書いてある行は、その ID のまま保存する。 */
+        if (u.id) { if (live) await createUserDoc(u) }
+        else await createUserWithNewId(u, u.venueCode)
         D.users.push(u); added++
       } else {
         if (val(iTel) && val(iTel) !== u.phone) {
@@ -297,7 +300,7 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
         updated++
       }
     } catch (e) {
-      console.error('利用者の保存に失敗:', u.id, e)
+      console.error('利用者の保存に失敗:', e && e.code)
       failedUser++
       continue
     }

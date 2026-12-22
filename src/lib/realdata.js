@@ -5,6 +5,7 @@
 import D, { axesOf, setUsers, replaceMunis, setYears } from '../data/engine.js'
 import { dbEnabled, getFs } from './db.js'
 import { assertSavable, assertSmiSavable } from './validate.js'
+import { createUserWithFreshId } from './userId.js'
 
 export const realDataEnabled = () => dbEnabled()
 
@@ -223,12 +224,9 @@ export async function saveUserFields(id, patch, districtChange = 'fix') {
   }
 }
 
-// 新規利用者を Firestore に保存（メモリへの追加は呼び出し側で実施済み）。
-// venueName＝行政区。muni はメモリの id と一致させる（再読込後もフィルタが揃うように）。
-export async function createUserDoc(u) {
-  if (!dbEnabled()) return
-  const { fs, db } = await getFs()
-  const doc = {
+// 新規利用者の文書の中身。venueName＝行政区。muni はメモリの id と一致させる（再読込後もフィルタが揃うように）。
+function userDocOf(u) {
+  return {
     name: u.name || '', kana: u.kana || '', sex: u.sex || 'F',
     birth: u.birth ?? null, birthDate: u.birthDate || '',
     muni: u.muni || '', muniName: u.muniName || '', region: u.region || '',
@@ -236,7 +234,29 @@ export async function createUserDoc(u) {
     phone: u.phone || '', careLevel: u.careLevel || '',
     walkIn: !!u.walkIn, // 当日受付の仮登録(正式登録で false に。true の間は台帳一覧に出さない)
   }
-  await fs.setDoc(fs.doc(db, 'users', u.id), doc, { merge: true })
+}
+
+// ID が決まっている新規利用者を Firestore に保存（CSV に ID が書いてある行など）。
+export async function createUserDoc(u) {
+  if (!dbEnabled()) return
+  const { fs, db } = await getFs()
+  await fs.setDoc(fs.doc(db, 'users', u.id), userDocOf(u), { merge: true })
+}
+
+/* 参加者 ID を採番して新規利用者を保存する。u.id に決まった ID を入れて返す。
+   ★ID を先に決めて createUserDoc を呼ぶ形にしないこと。2 台で同時に登録すると同じ番号が出て、
+     後の人が前の人を上書きする（src/lib/userId.js の説明を参照）。
+   ★メモリ（D.users）への追加は、これが成功してから呼び出し側で行う。 */
+export async function createUserWithNewId(u, code) {
+  const firstId = D.newUserId(code)
+  if (!dbEnabled()) { u.id = firstId; return firstId }
+  const { fs, db } = await getFs()
+  u.id = await createUserWithFreshId({ fs, db }, {
+    firstId,
+    taken: (id) => D.users.some(x => x.id === id),
+    docOf: () => userDocOf(u),
+  })
+  return u.id
 }
 
 // 年度の測定値を更新（5領域・総合スコアを再計算 + Firestore 保存）

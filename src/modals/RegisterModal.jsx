@@ -1,6 +1,6 @@
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
-import { createUserDoc } from '../lib/realdata.js'
+import { createUserWithNewId } from '../lib/realdata.js'
 import { wardLabel } from '../lib/db.js'
 import { wardIdCode } from '../lib/helpers.js'
 import { findExisting } from '../lib/merge.js'
@@ -46,7 +46,7 @@ export default function RegisterModal() {
     const by = parseInt(state.regBirth, 10)
     const birth = isNaN(by) ? 1950 : by
     const u = {
-      id: D.newUserId(code), name: state.regName.trim(), kana: state.regKana.trim(),
+      id: '', name: state.regName.trim(), kana: state.regKana.trim(),
       sex: state.regSex, sexLabel: state.regSex === 'M' ? '男' : '女', birth,
       birthDate: state.regBirth.trim() || '—', age: D.CUR - birth,
       muni: mu.id, muniName: mu.name, region: mu.region,
@@ -57,8 +57,9 @@ export default function RegisterModal() {
     /* 先に台帳（Firestore）へ保存し、成功したときだけ画面の一覧に足す。
        以前は保存の失敗を伝えるトーストを、直後の「登録しました」が上書きしていたため、
        保存できていないのに登録できたように見え、再読み込みで消えていた。 */
+    /* 参加者 ID は保存と同時に決まる（2 台で同時に登録しても同じ番号にならない）。 */
     try {
-      await createUserDoc(u)
+      await createUserWithNewId(u, code)
     } catch (e) {
       set({ regError: '保存できませんでした: ' + ((e && e.message) || '') + '　通信を確認してもう一度お試しください' })
       showToast('保存できませんでした。登録は完了していません')

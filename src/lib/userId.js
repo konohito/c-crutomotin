@@ -1,0 +1,50 @@
+/* 参加者 ID の採番（新規登録・当日受付の仮登録・CSV 取り込みの新規）。
+
+   以前は「画面が持っている名簿」だけを見て空き番号を決め、そのまま保存していた。
+   2 台の端末で同時に新規登録すると、どちらの名簿にも相手がまだ居ないので同じ番号が出て、
+   後から保存した方が先の方の文書を上書きしていた（先の方が台帳から消える）。
+   名簿に出ていない方（統合で下げた方など）の番号とぶつかる場合も同じだった。
+
+   直し方: 番号を決めるのと文書を作るのを、台帳側の 1 回のトランザクションにまとめる。
+     ① 候補の番号の文書を読む → ② もう在れば次の番号へ → ③ 無い番号で新しく作る
+   2 台が同じ番号を同時に取ろうとした場合、片方の確定は台帳側で必ず断られ、
+   トランザクションが最初からやり直される（そのときは相手の文書が見えるので次の番号へ進む）。
+
+   ★ID の形（5 桁・先頭が地区コード・901 から）は変えていない。最初の候補は従来どおり
+     engine.newUserId が決める。既存の文書には一切書かない（在る番号は読むだけで飛ばす）。
+   ★採番用の文書（カウンタ）は足していない。users の読み書きだけなのでルールの変更も無い。
+   ★ここは firebase を import しない（fs / db を受け取る）。検査で差し替えられるようにするため。 */
+
+export const USER_ID_DIGITS = 5
+const MAX_ID = 10 ** USER_ID_DIGITS - 1
+
+// 次の候補。5 桁を超えたら null（形を変えてまで続けない）
+export function nextUserId(id) {
+  const n = Number(id)
+  if (!Number.isInteger(n) || n < 0 || n >= MAX_ID) return null
+  return String(n + 1).padStart(USER_ID_DIGITS, '0')
+}
+
+/* 空いている番号で利用者の文書を新しく作り、決まった ID を返す。
+   deps  : { fs, db }（firebase/firestore のモジュールと接続）
+   firstId: 最初の候補（従来の採番が返す番号）
+   taken : 画面の名簿でもう使われている番号か（読む回数を減らすためだけ。正は台帳側）
+   docOf : (id) => 保存する中身 */
+export async function createUserWithFreshId({ fs, db }, { firstId, taken, docOf, maxTries = 300 }) {
+  if (!/^\d+$/.test(String(firstId || '')) || String(firstId).length !== USER_ID_DIGITS) {
+    throw new Error('参加者 ID を決められませんでした。画面を読み込み直してからもう一度お試しください')
+  }
+  return fs.runTransaction(db, async (tx) => {
+    let id = String(firstId)
+    for (let i = 0; i < maxTries && id; i++) {
+      if (!(taken && taken(id))) {
+        const ref = fs.doc(db, 'users', id)
+        const snap = await tx.get(ref)
+        // 無い番号だけに書く。在る番号には触らない（merge でも書かない）
+        if (!snap.exists()) { tx.set(ref, docOf(id)); return id }
+      }
+      id = nextUserId(id)
+    }
+    throw new Error('空いている参加者 ID が見つかりませんでした。管理者にお知らせください')
+  })
+}

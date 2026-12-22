@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { dbEnabled, wardLabel, watchWalkins, updateWalkin, deleteWalkin, clearWalkInFlag, commitRecognition, commitKclRecognition, deleteSheetImage, sheetImageUrl } from '../lib/db.js'
-import { createUserDoc, saveMeasurement, measKey } from '../lib/realdata.js'
+import { createUserWithNewId, saveMeasurement, measKey } from '../lib/realdata.js'
 import { wardIdCode, muniOfWard, batchDate } from '../lib/helpers.js'
 import { findExisting } from '../lib/merge.js'
 import { Card, Select } from '../ui/kit.jsx'
@@ -208,15 +208,17 @@ export default function WalkIn() {
       const by = parseInt(f.birth, 10)
       const birth = isNaN(by) ? 1950 : by
       const u = {
-        id: D.newUserId(code), name: f.name.trim(), kana: f.kana.trim(),
+        id: '', name: f.name.trim(), kana: f.kana.trim(),
         sex: f.sex, sexLabel: f.sex === 'M' ? '男' : '女', birth,
         birthDate: f.birth.trim() || '—', age: D.CUR - birth,
         muni: owner.id, muniName: owner.name, region: owner.region,
         venueCode: code, venueName: ward, phone: '', careLevel: '',
         joined: D.CUR, isNew: true, walkIn: true, theta: 0, meas: {}, inbody: {}, kcl: {},
       }
+      /* 参加者 ID は保存と同時に決まる（2 台で同時に仮登録しても同じ番号にならない）。
+         名簿に足すのは保存できてから（先に足すと、保存に失敗した方が画面にだけ残る）。 */
+      await createUserWithNewId(u, code)
       D.users.push(u)
-      await createUserDoc(u)
       // 問診票(R7-03W)の読み取りは回答を保存して終了(測定値は記録用紙側で登録)
       if (e.kcl) {
         // 仮登録した方の問診票も測定日（撮影日）を渡す（上と同じ理由）
@@ -259,10 +261,11 @@ export default function WalkIn() {
   const registerEntry = async (e) => {
     setBusy(e.id)
     try {
-      const u = D.users.find(x => x.id === e.userId)
-      if (u) u.walkIn = false
+      // 保存できてから画面の名簿を直す（先に直すと、失敗しても登録済みに見える）
       await clearWalkInFlag(e.userId)
       await updateWalkin(e.id, { walkinStatus: 'registered' })
+      const u = D.users.find(x => x.id === e.userId)
+      if (u) u.walkIn = false
       if (!dbEnabled()) setEntries(prev => prev.map(x => x.id === e.id ? { ...x, walkinStatus: 'registered' } : x))
       set(s => ({ rev: s.rev + 1 }))
       showToast('利用者台帳に登録しました')
