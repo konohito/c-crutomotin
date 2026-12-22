@@ -31,8 +31,16 @@ function bmiScore(bmi) {
   return d <= 1.5 ? 5 : d <= 3 ? 4 : d <= 4.5 ? 3 : d <= 6.5 ? 2 : 1
 }
 
-// 値が入っているか。0 は「測った結果が 0」なので入っている扱い（欠測ではない）
-export const hasValue = (v) => v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v))
+/* 値が入っているか。0 は「測った結果が 0」なので入っている扱い（欠測ではない）。
+   ★`Number(v)` にそのまま通さないこと。空白だけの文字・true/false・[] を黙って 0 や 1 にしてしまい、
+     測っていない歩行・TUG に 5 点（満点）が付く。数字と、数字として読める文字だけを「入っている」とする
+     （realdata.js の numeric と同じ考え方）。 */
+export const hasValue = (v) => {
+  if (typeof v === 'number') return !Number.isNaN(v)
+  if (typeof v !== 'string') return false
+  const t = v.trim()
+  return t !== '' && !Number.isNaN(Number(t))
+}
 const bestOf2 = (a, b) => (hasValue(a) && hasValue(b) ? Math.max(a, b) : hasValue(a) ? a : hasValue(b) ? b : null)
 const r1 = (n) => Math.round(n * 10) / 10
 const bmiFrom = (h, w) => (h && w ? r1(w / Math.pow(h / 100, 2)) : null)
