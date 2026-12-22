@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { createUserWithNewId } from '../lib/realdata.js'
@@ -22,6 +23,11 @@ function Field({ label, hint, children }) {
 export default function RegisterModal() {
   const { state, set, showToast } = useStore()
   const close = () => set({ regOpen: false })
+  /* 二度押しの守り。参加者 ID は保存のたびに新しい番号が決まるので、保存の途中でもう一度押されると
+     同じ方が別々の番号で 2 人登録されてしまう（以前は同じ番号に 2 回書くだけだった）。
+     画面の描き直しを待たずに効くよう、ref で止める。 */
+  const saving = useRef(false)
+  const [busy, setBusy] = useState(false)
 
   // 実データでは市町村マスタが 1 件（嘉島町）に置き換わるため、初期値が見つからなくても先頭にフォールバック
   const mu = D.MUNIS.find(x => x.id === state.regMuni) || D.MUNIS[0]
@@ -59,13 +65,15 @@ export default function RegisterModal() {
        以前は保存の失敗を伝えるトーストを、直後の「登録しました」が上書きしていたため、
        保存できていないのに登録できたように見え、再読み込みで消えていた。 */
     /* 参加者 ID は保存と同時に決まる（2 台で同時に登録しても同じ番号にならない）。 */
+    if (saving.current) return
+    saving.current = true; setBusy(true)
     try {
       await createUserWithNewId(u, code)
     } catch (e) {
       set({ regError: failText('保存できませんでした', e) })
       showToast('保存できませんでした。登録は完了していません')
       return
-    }
+    } finally { saving.current = false; setBusy(false) }
     D.users.push(u)
     set(s => ({
       regOpen: false, regName: '', regKana: '', regBirth: '', regSex: '', regPhone: '', regWard: '', regCare: '',
@@ -140,7 +148,7 @@ export default function RegisterModal() {
         )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 4 }}>
           <button className="btn btn-outline" onClick={close}>キャンセル</button>
-          <button className="btn btn-primary" onClick={save}>登録する</button>
+          <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? '登録中…' : '登録する'}</button>
         </div>
       </div>
     </Modal>

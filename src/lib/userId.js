@@ -16,13 +16,21 @@
    ★ここは firebase を import しない（fs / db を受け取る）。検査で差し替えられるようにするため。 */
 
 export const USER_ID_DIGITS = 5
-const MAX_ID = 10 ** USER_ID_DIGITS - 1
+/* 桁数は最初の候補に合わせる（5 桁が基本）。
+   ★本番では、行政区を選ばない登録・はじめての行政区・名簿ファイルからの新規は、
+     地区コードが 900 番台になり、従来の採番（engine.newUserId）が 6 桁（例 900901）を返す。
+     ここを「5 桁だけ」に絞ると、その登録がすべて「参加者 ID を決められませんでした」で止まる
+     （これまでは 6 桁の ID で登録できていた）。形を新しく決めるのではなく、従来の番号をそのまま通す。 */
+const MAX_DIGITS = 9
+const widthOf = (id) => Math.max(USER_ID_DIGITS, String(id).length)
+const validId = (id) => /^\d+$/.test(String(id ?? '')) && String(id).length >= USER_ID_DIGITS && String(id).length <= MAX_DIGITS
 
-// 次の候補。5 桁を超えたら null（形を変えてまで続けない）
+// 次の候補。桁があふれたら null（桁を増やしてまで続けない）
 export function nextUserId(id) {
-  const n = Number(id)
-  if (!Number.isInteger(n) || n < 0 || n >= MAX_ID) return null
-  return String(n + 1).padStart(USER_ID_DIGITS, '0')
+  if (!validId(id)) return null
+  const w = widthOf(id), n = Number(id)
+  if (n >= 10 ** w - 1) return null
+  return String(n + 1).padStart(w, '0')
 }
 
 /* 空いている番号で利用者の文書を新しく作り、決まった ID を返す。
@@ -31,7 +39,7 @@ export function nextUserId(id) {
    taken : 画面の名簿でもう使われている番号か（読む回数を減らすためだけ。正は台帳側）
    docOf : (id) => 保存する中身 */
 export async function createUserWithFreshId({ fs, db }, { firstId, taken, docOf, maxTries = 300 }) {
-  if (!/^\d+$/.test(String(firstId || '')) || String(firstId).length !== USER_ID_DIGITS) {
+  if (!validId(firstId)) {
     throw new Error('参加者 ID を決められませんでした。画面を読み込み直してからもう一度お試しください')
   }
   return fs.runTransaction(db, async (tx) => {
