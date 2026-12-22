@@ -110,8 +110,9 @@ export default function RegisterModal() {
           </Field>
           <Field label="性別">
             <div style={{ display: 'flex', gap: 6 }}>
-              <button style={sexBtn(state.regSex === 'F')} onClick={() => set({ regSex: state.regSex === 'F' ? '' : 'F' })}>女</button>
-              <button style={sexBtn(state.regSex === 'M')} onClick={() => set({ regSex: state.regSex === 'M' ? '' : 'M' })}>男</button>
+              <button style={sexBtn(state.regSex !== 'F' && state.regSex !== 'M')} onClick={() => set({ regSex: '' })}>未選択</button>
+              <button style={sexBtn(state.regSex === 'F')} onClick={() => set({ regSex: 'F' })}>女</button>
+              <button style={sexBtn(state.regSex === 'M')} onClick={() => set({ regSex: 'M' })}>男</button>
             </div>
           </Field>
         </div>

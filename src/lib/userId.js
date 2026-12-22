@@ -10,8 +10,8 @@
    2 台が同じ番号を同時に取ろうとした場合、片方の確定は台帳側で必ず断られ、
    トランザクションが最初からやり直される（そのときは相手の文書が見えるので次の番号へ進む）。
 
-   ★ID の形（5 桁・先頭が地区コード・901 から）は変えていない。最初の候補は従来どおり
-     engine.newUserId が決める。既存の文書には一切書かない（在る番号は読むだけで飛ばす）。
+   ★ID の形は変えていない。最初の候補は従来どおり engine.newUserId が決める
+     （地区コード×1000＋901 から。地区コードが 2 桁なら 5 桁、900 番台なら 6 桁になる）。既存の文書には一切書かない（在る番号は読むだけで飛ばす）。
    ★採番用の文書（カウンタ）は足していない。users の読み書きだけなのでルールの変更も無い。
    ★ここは firebase を import しない（fs / db を受け取る）。検査で差し替えられるようにするため。 */
 
@@ -54,5 +54,26 @@ export async function createUserWithFreshId({ fs, db }, { firstId, taken, docOf,
       id = nextUserId(id)
     }
     throw new Error('空いている参加者 ID が見つかりませんでした。管理者にお知らせください')
+  })
+}
+
+/* ID が決まっている利用者（名簿ファイルに ID が書いてある行）を、新しく作る。
+   ★その ID の文書がもう在れば、書かずに失敗にする（e.idTaken = true）。
+   以前は merge で上書きしていたため、画面の名簿に出ていない既存の方
+   （統合で下げた方・氏名が空の方）の氏名や生年月日を、別の人の内容で書き換えていた。
+   「在るか」は台帳側で確かめる（画面の名簿は当てにしない）。採番と同じく 1 回のトランザクション。 */
+export async function createUserWithGivenId({ fs, db }, { id, docOf }) {
+  const sid = String(id ?? '')
+  if (!/^\d+$/.test(sid)) throw new Error('参加者 ID が数字ではありません')
+  return fs.runTransaction(db, async (tx) => {
+    const ref = fs.doc(db, 'users', sid)
+    const snap = await tx.get(ref)
+    if (snap.exists()) {
+      const e = new Error(`参加者 ID ${sid} はすでに台帳にあります`)
+      e.idTaken = true
+      throw e
+    }
+    tx.set(ref, docOf(sid))
+    return sid
   })
 }

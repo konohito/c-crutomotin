@@ -80,7 +80,9 @@ console.log('== 2. 測っていない軸には点を付けない・総合点は�
   /* 体格（BMI）: 身長・体重のどちらかが無ければ測っていない扱い */
   eq(axesOf('F', { ...FULL, height: null }).body, null, '身長が無いのに体格に点が付く')
   eq(axesOf('F', { ...FULL, weight: null }).body, null, '体重が無いのに体格に点が付く')
-  eq(axesOf('F', { ...FULL, height: null, bmi: 22 }).body, null, '身長が無いのに BMI の値だけで体格に点が付く')
+  /* BMI の値が入っていれば、身長・体重が記録に無くても測った扱い（これまでと同じ点） */
+  eq(axesOf('F', { ...FULL, height: null, bmi: 22 }).body, 5, 'BMI の値があるのに体格が未測定になる')
+  eq(scoreOf(WHO(), { ...FULL, height: null, weight: null, bmi: 21.3 }).total, legacyScoreOf('F', { ...FULL, bmi: 21.3 }).total, 'BMI だけ入っている記録の点が変わった')
   /* 0 は「測った結果が 0」。欠測ではない */
   eq(axesOf('F', { ...FULL, gripR: 0, gripL: 0 }).grip, 1, '握力 0 を測っていない扱いにしている')
   /* 1 軸も測っていなければ総合点は無し（0 点にしない） */
@@ -90,13 +92,14 @@ console.log('== 2. 測っていない軸には点を付けない・総合点は�
   eq(totalOf({ walk: 3, balance: 4, grip: null, mobility: null, body: null }), 70, '2 軸だけ測った人の総合点')
 }
 
-console.log('== 3. 性別・生年月日が空の人は採点しない（保存は止めない） ==')
+console.log('== 3. 性別が空の人は採点しない（生年月日は採点に使わない。保存は止めない） ==')
 {
   eq(scoreOf({ sex: '', birth: 1948 }, FULL).total, null, '性別が空なのに採点している')
-  eq(scoreOf({ sex: 'F' }, FULL).total, null, '生年月日が空なのに採点している')
+  eq(scoreOf({ sex: 'F' }, FULL).total, legacyScoreOf('F', FULL).total, '生年月日が空というだけで点が消える（採点に生年月日は使わない）')
+  eq(scoreOf({ sex: 'F', birthDate: '—' }, FULL).axes, legacyScoreOf('F', FULL).axes, '生年月日が空の人の軸の点が変わった')
   eq(scoreOf({ sex: 'F', birthDate: '1948/5/12' }, FULL).total, legacyScoreOf('F', FULL).total, '生年月日（文字）が入っているのに採点しない')
   eq(scoreBlock({ sex: '', birth: 1948 }), '性別を入れてください', '性別が空のときの案内')
-  eq(scoreBlock({ sex: 'F' }), '生年月日を入れてください', '生年月日が空のときの案内')
+  eq(scoreBlock({ sex: 'F' }), '', '生年月日が空なだけで採点を止めている')
   eq(scoreBlock({ sex: 'M', birth: 1950 }), '', '入っているのに案内が出る')
   eq(birthYearOf(''), null, '空の生年月日から年が出ている（1950 などで埋めている）')
   eq(birthYearOf('—'), null, '「—」から年が出ている')

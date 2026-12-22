@@ -106,7 +106,8 @@ export function makeDummyKcl(rand, gauss, age, theta, date) {
 /* 回答（raw: {no: 'yes'|'no'}）から得点・領域別・事業対象者判定を算出。
    ★答えていない設問は 0 点にしない（未回答として扱う。2026-12-22 確定）。
    ・points[no]   … 1 / 0 / null（null = 未回答。No.12 は BMI が無ければ未回答）
-   ・unanswered   … 未回答の設問番号
+   ・unanswered   … 未回答の設問番号（本人が答える 24 問のうち。No.12 は入れない）
+   ・bmiUnknown   … No.12 を判定できない（身長・体重が無い）
    ・total / domainCounts … 答えた設問だけの合計
    ・answeredIn[領域]     … その領域で答えた設問の数（0 なら領域ごと未回答）
    ・target … true = 該当 / false = 非該当 / null = 未回答があって決められない
@@ -114,7 +115,19 @@ export function makeDummyKcl(rand, gauss, age, theta, date) {
      満たしていないとき、未回答が全部 1 点だったら基準に届く場合は決められない（null）。
      ★未回答を「該当なし」と決めつけない。画面・CSV の文字は kclJudgeLabel を使う。 */
 export const KCL_UNDECIDED_LABEL = '未回答があります'
-export const kclJudgeLabel = (kc) => (!kc ? '' : kc.target === true ? '該当' : kc.target === false ? '非該当' : KCL_UNDECIDED_LABEL)
+/* No.12（BMI 18.5 未満か）は本人が答える設問ではなく、身長・体重から出す。
+   無いときは「未回答」とは呼ばない（本人が答え忘れたように見えるため）。 */
+export const KCL_NO_BMI_LABEL = '身長・体重が無いため No.12 を判定できません'
+export const kclJudgeLabel = (kc) => (!kc ? '' : kc.target === true ? '該当' : kc.target === false ? '非該当'
+  : (kc.unanswered.length ? KCL_UNDECIDED_LABEL : '判定できません（身長・体重なし）'))
+/* 判定を決められない理由を、画面に出す 1 行にする（未回答の数と、No.12 を分けて書く） */
+export function kclUndecidedText(kc) {
+  if (!kc) return ''
+  const parts = []
+  if (kc.unanswered.length) parts.push(KCL_UNDECIDED_LABEL + '（' + kc.unanswered.length + ' 問）')
+  if (kc.bmiUnknown) parts.push(KCL_NO_BMI_LABEL)
+  return parts.join('。')
+}
 const sumOf = (points, nos) => nos.reduce((s, n) => s + (points[n] || 0), 0)
 const blanksIn = (points, nos) => nos.filter(n => points[n] === null).length
 const NOS_1_20 = Array.from({ length: 20 }, (_, i) => i + 1)
@@ -134,7 +147,8 @@ export function kclScore(u, y) {
       points[q.no] = (a === 'yes' || a === 'no') ? (a === q.pointOn ? 1 : 0) : null
     }
   })
-  const unanswered = KCL_QUESTIONS.filter(q => points[q.no] === null).map(q => q.no)
+  const unanswered = KCL_QUESTIONS.filter(q => q.pointOn !== 'bmi' && points[q.no] === null).map(q => q.no)
+  const bmiUnknown = KCL_QUESTIONS.some(q => q.pointOn === 'bmi' && points[q.no] === null)
   const total = Object.values(points).reduce((a, b) => a + (b || 0), 0)
   const domainCounts = {}, answeredIn = {}
   KCL_DOMAINS.forEach(d => {
@@ -158,5 +172,5 @@ export function kclScore(u, y) {
   })
   const target = reasons.length > 0 ? true : (couldBe ? null : false)
   const hitQuestions = KCL_QUESTIONS.filter(q => points[q.no] === 1)
-  return { points, total, domainCounts, answeredIn, first20, answered20, unanswered, reasons, target, self: rec.self, hitQuestions, date: rec.date }
+  return { points, total, domainCounts, answeredIn, first20, answered20, unanswered, bmiUnknown, reasons, target, self: rec.self, hitQuestions, date: rec.date }
 }

@@ -266,6 +266,7 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
   const mu = D.MUNIS.find(x => x.id === state.csvMuni) || D.MUNIS[0]
   const live = dbEnabled()
   let added = 0, updated = 0, measN = 0, failedUser = 0, failedMeas = 0
+  const takenIds = [] // ID がもう台帳に在って書かなかった行（画面の名簿に出ていない方の ID）
   for (const line of lines.slice(1)) {
     const c = csvSplit(line)
     const val = (i) => (i >= 0 && i < c.length ? String(c[i]).trim() : '')
@@ -307,7 +308,8 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
       }
     } catch (e) {
       console.error('利用者の保存に失敗:', e && e.code)
-      failedUser++
+      if (e && e.idTaken) takenIds.push(u.id)
+      else failedUser++
       continue
     }
     const num = (i) => { const sv = val(i).replace(/[^\d.\-]/g, ''); if (!sv) return null; const n = parseFloat(sv); return isNaN(n) ? null : n }
@@ -344,8 +346,12 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
   }
   set(s => ({ screen: 'ros', rosStatus: 'all', rosRegion: 'all', rosMuni: 'all', rosSort: 'id', rosPage: 0, rev: s.rev + 1 }))
   const ng = failedUser + failedMeas
+  const takenNote = takenIds.length
+    ? `　※ 参加者 ID がすでに台帳にある ${takenIds.length} 行は書き込んでいません（ID ${takenIds.slice(0, 5).join('・')}${takenIds.length > 5 ? ' ほか' : ''}）。ファイルの ID を確かめてください`
+    : ''
   showToast('「' + fname + '」から ' + (added + updated) + ' 名を台帳に保存しました（新規 ' + added + ' / 測定結果 ' + measN + ' 件）'
-    + (ng ? '　※ ' + ng + ' 件は保存できませんでした（利用者 ' + failedUser + ' / 測定 ' + failedMeas + '）。内容と通信を確認してやり直してください' : ''))
+    + (ng ? '　※ ' + ng + ' 件は保存できませんでした（利用者 ' + failedUser + ' / 測定 ' + failedMeas + '）。内容と通信を確認してやり直してください' : '')
+    + takenNote)
 }
 
 export function readCsvFile({ file, state, set, showToast }) {

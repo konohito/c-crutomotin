@@ -156,7 +156,7 @@ export default function Roster() {
                     <span style={{ height: 18, padding: '0 7px', borderRadius: 999, background: 'var(--info-50)', color: 'var(--info-700)', fontSize: 10.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>新規</span>
                   )}
                 </div>
-                <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}><span className="t-num">{u.age != null ? u.age : '—'}</span> 歳 · {u.sexLabel || '性別なし'}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}><span className="t-num">{u.age != null ? u.age : '—'}</span> 歳 · {u.sexLabel || '性別 未選択'}</div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 12.5 }}>{u.muniName}</div>
                   <div style={{ fontSize: 11, color: 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.venueName}</div>

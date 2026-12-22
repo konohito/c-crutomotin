@@ -41,21 +41,21 @@ console.log('== A. 性別・生年月日が空の人: 保存は止めない・�
   eq(u.series.length, 1, '採点できない人の測定が保存されていない')
   eq(u.meas[2025].values.walk5, 4.2, '採点できない人の測定値が消えた')
   eq([u.meas[2025].total, u.meas[2025].axes.walk], [null, null], '画面の名簿に点が入った')
-  // 性別だけ入れても、生年月日が無ければまだ採点しない
+  // 性別を入れたら、その場で点が出る（採点に生年月日は使わない。空でも点は消さない）
   await saveUserFields(u.id, { sex: 'F' })
-  eq([u.sex, u.sexLabel, u.meas[2025].total], ['F', '女', null], '性別だけ入れたとき')
-  // 生年月日も入れたら、その場で点が出る（測定を保存し直さなくても）
+  eq([u.sex, u.sexLabel, u.meas[2025].total], ['F', '女', 84], '性別だけ入れたとき')
+  // 生年月日を入れたら年齢が出る。点は変わらない
   await saveUserFields(u.id, { birthDate: '1948/5/12' })
   eq([u.birth, u.age, u.meas[2025].total], [1948, D.CUR - 1948, 84], '生年月日を入れたとき')
   // 和暦でも読める
   await saveUserFields(u.id, { birthDate: '昭和23年5月12日' })
   eq([u.birth, u.meas[2025].total], [1948, 84], '和暦の生年月日')
-  // 生年月日を消したら、生まれた年・年齢・点も消える（1950 年などで埋めない）
+  // 生年月日を消したら、生まれた年・年齢は消える（1950 年などで埋めない）。点は残る
   await saveUserFields(u.id, { birthDate: '' })
-  eq([u.birth, u.age, u.meas[2025].total], [null, null, null], '生年月日を消したとき')
+  eq([u.birth, u.age, u.meas[2025].total], [null, null, 84], '生年月日を消したとき')
   // 読めない生年月日（年が分からない）
   await saveUserFields(u.id, { birthDate: '5月12日' })
-  eq([u.birth, u.age, u.meas[2025].total], [null, null, null], '年が読めない生年月日')
+  eq([u.birth, u.age, u.meas[2025].total], [null, null, 84], '年が読めない生年月日')
   await saveUserFields(u.id, { birthDate: '1948/5/12' })
   // 性別を「未選択」に戻したら点が消える。値は残る
   await saveUserFields(u.id, { sex: '' })
@@ -113,6 +113,26 @@ console.log('== A. 性別・生年月日が空の人: 保存は止めない・�
   await saveUserFields(u.id, { sex: 'M' }); await saveUserFields(u.id, { sex: 'F' })
   eq(u.meas[2024].total, after, '測定を保存し直したあと、性別を直して戻すと点が保存し直す前に戻る')
   eq(u.series.length, 1, '保存し直しで記録が増えた')
+}
+{
+  /* ★測定値が 1 つも変わっていない保存（評価日だけ直した等）では、保存してある点に触らない。
+     当時の式の点（未測定の TUG に 5 点）を持つ過去の記録が、日付の訂正のついでに付け直されない */
+  const stored = { axes: { walk: 4, balance: 4, grip: 4, mobility: 5, body: 5 }, total: 88 }
+  const u = fresh({ sex: 'F', birth: 1948, birthDate: '1948/01/01' }, [{ _id: '90001_20241001', year: 2024, date: '2024/10/01', values: { ...FULL, tug: null }, ...stored }])
+  await saveMeasurement(u.id, 2024, { ...u.meas[2024].values }, '2024/10/02', u.meas[2024].key)
+  eq([u.meas[2024].date, u.meas[2024].total, u.meas[2024].axes.mobility], ['2024/10/02', 88, 5], '評価日だけ直したら、過去の点が付け直された')
+  eq(u.meas[2024].stored, stored, '評価日だけ直したら、保存してある点が書き換わった')
+  // 測定値を直したときは、いまの決まりで付け直す（未測定の TUG は点なし）
+  await saveMeasurement(u.id, 2024, { ...u.meas[2024].values, gripR: 30, gripL: 30 }, '2024/10/02', u.meas[2024].key)
+  eq([u.meas[2024].axes.mobility, u.meas[2024].axes.grip, u.meas[2024].stored.total], [null, 5, u.meas[2024].total], '測定値を直したのに、点が付け直されていない')
+  /* ★性別が入っていない人: 保存してあった点を null で上書きしない */
+  const v = fresh({}, [{ _id: '90001_20241001', year: 2024, date: '2024/10/01', values: { ...FULL }, axes: { walk: 4, balance: 4, grip: 4, mobility: 4, body: 5 }, total: 84 }])
+  await saveMeasurement(v.id, 2024, { ...v.meas[2024].values, gripR: 30 }, '2024/10/01', v.meas[2024].key)
+  eq(v.meas[2024].stored, { axes: { walk: 4, balance: 4, grip: 4, mobility: 4, body: 5 }, total: 84 }, '性別が無い人の保存で、保存してあった点を消した')
+  eq(v.meas[2024].values.gripR, 30, '性別が無い人の測定値が保存されていない')
+  const rd = read("src/lib/realdata.js")
+  ok(/if\s*\(writeScore\)\s*\{\s*doc\.axes\s*=\s*s\.axes;\s*doc\.total\s*=\s*s\.total/.test(rd), '台帳へ点を書く条件（writeScore）が外れている')
+  ok(/const writeScore\s*=\s*!!u\s*&&\s*!!normSex\(u\.sex\)\s*&&\s*!sameValues/.test(rd), '点を書き換える条件（性別あり・測定値が変わった）が変わった')
 }
 {
   /* 問診: 未回答に戻した設問が 0 点として残らない */

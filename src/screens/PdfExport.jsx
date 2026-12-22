@@ -2,7 +2,7 @@ import React from 'react'
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { deltaOf, eraOf, fmtD, colsPlus, linePts, pathOf, dotsOf, muniBmiAvg, frailtyOf, FRAIL_LEVELS, commentFor, seriesOf, radarFns } from '../lib/helpers.js'
-import { kclScore, kclLevel, KCL_LEVELS, KCL_DOMAIN_BY_ID, KCL_SHORT } from '../data/kihon.js'
+import { kclScore, kclLevel, kclUndecidedText, KCL_LEVELS, KCL_DOMAIN_BY_ID, KCL_SHORT } from '../data/kihon.js'
 import { wardLabel } from '../lib/db.js'
 import { districtOf } from '../lib/merge.js'
 import { compactDate } from '../lib/realdata.js'   // 測定日の書き方の揺れを吸収（2026-09-23）
@@ -64,7 +64,7 @@ function buildPage(state, u, y, i, mPick) {
     // 結果票の市町村・行政区は「その測定を行った当時の地区」（統合前と同じ地区で出る）
     muniVenue: (() => { const a = districtOf(u, m); return a.muniName + ' · ' + a.ward })(), avgHead, rows,
     total: m.total, prevDelta: pd.txt, prevDeltaFg: pd.fg,
-    /* 総合スコアが出ないときの理由（性別・生年月日が入っていない）と、測っていない軸。
+    /* 総合スコアが出ないときの理由（性別が入っていない）と、測っていない軸。
        測っていない軸は「未測定」と書き、0 点の位置には描かない。 */
     scoreNote: m.total == null ? (D.scoreBlock(u) || '測定値がありません') : '',
     missCur: PG.missing(m.axes), vertsCur: PG.verts(m.axes),
@@ -245,7 +245,7 @@ function PdfPage({ p, state, count }) {
                 </div>
                 {/* 領域が多くても収まるよう独立した行にする */}
                 <div style={{ fontSize: 12.5, color: 'var(--slate-600)', marginTop: 2, lineHeight: 1.3 }}>
-                  {areas.length ? '気になる領域: ' + areas.join('・') : (p.kcl.target === null ? '未回答があります（' + p.kcl.unanswered.length + ' 問）' : '大きな低下はみられません')}
+                  {areas.length ? '気になる領域: ' + areas.join('・') : (p.kcl.target === null ? kclUndecidedText(p.kcl) : '大きな低下はみられません')}
                 </div>
                 {/* 該当した項目（どの設問が該当したか）*/}
                 <div style={{ fontSize: 10.5, color: 'var(--slate-600)', marginTop: 1, lineHeight: 1.32 }}>

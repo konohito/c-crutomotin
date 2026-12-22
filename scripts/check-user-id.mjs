@@ -16,7 +16,7 @@
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createUserWithFreshId, nextUserId } from '../src/lib/userId.js'
+import { createUserWithFreshId, createUserWithGivenId, nextUserId } from '../src/lib/userId.js'
 import D, { setUsers } from '../src/data/engine.js'
 import { dbEnabled } from '../src/lib/db.js'
 import { createUserWithNewId } from '../src/lib/realdata.js'
@@ -163,6 +163,35 @@ for (const p of ['src/modals/RegisterModal.jsx', 'src/screens/WalkIn.jsx', 'src/
   const rd = strip(readFileSync(join(root, 'src/lib/realdata.js'), 'utf8'))
   ok(/runTransaction/.test(strip(readFileSync(join(root, 'src/lib/userId.js'), 'utf8'))), '採番はトランザクションで行う')
   ok(/createUserWithFreshId\(/.test(rd), 'realdata.js が採番つきの保存を呼んでいる')
+}
+
+console.log('== 名簿ファイルに ID が書いてある行: 台帳にもう在る ID には書かない ==')
+{
+  /* 画面の名簿に出ていない既存の方（統合で下げた方・氏名が空の方）の ID を、別の人の内容で上書きしない */
+  const eq = (x, y, m) => ok(JSON.stringify(x) === JSON.stringify(y), `${m}（期待 ${JSON.stringify(y)} / 実際 ${JSON.stringify(x)}）`)
+  const h = fakeFirestore({ 'users/21901': { name: '', kana: '', archived: true, mergedInto: '21005' } })
+  let err = null
+  try { await createUserWithGivenId({ fs: h.fs, db: {} }, { id: '21901', docOf: () => ({ name: '別の方' }) }) } catch (e) { err = e }
+  ok(err && err.idTaken === true, '台帳に在る ID への書き込みを断っていない')
+  ok(err && /すでに台帳にあります/.test(err.message), '断った理由が日本語で出ない')
+  eq(h.store.get('users/21901').data, { name: '', kana: '', archived: true, mergedInto: '21005' }, '在る ID の文書が書き換わった')
+  eq(h.log.writes.length, 0, '在る ID に書き込みが出た')
+  // 無い ID なら、その ID のまま作る
+  const id = await createUserWithGivenId({ fs: h.fs, db: {} }, { id: '21902', docOf: () => ({ name: '' }) })
+  eq(id, '21902', '無い ID で作れない')
+  ok(h.store.has('users/21902'), '無い ID の文書が作られていない')
+  // 2 台が同じ ID の行を同時に取り込んだら、片方だけ通る
+  const r = await Promise.allSettled([1, 2].map(() => createUserWithGivenId({ fs: h.fs, db: {} }, { id: '21903', docOf: () => ({ name: '' }) })))
+  eq(r.filter(x => x.status === 'fulfilled').length, 1, '同じ ID の行を 2 台で同時に取り込むと両方通る')
+  // 数字でない ID は断る
+  let bad = null
+  try { await createUserWithGivenId({ fs: h.fs, db: {} }, { id: 'ab/..', docOf: () => ({}) }) } catch (e) { bad = e }
+  ok(!!bad, '数字でない ID を通している')
+  const rd = strip(readFileSync(join(root, 'src/lib/realdata.js'), 'utf8'))
+  const body = rd.slice(rd.indexOf('export async function createUserDoc'), rd.indexOf('export async function createUserWithNewId'))
+  ok(/createUserWithGivenId\(/.test(body) && !/setDoc\(/.test(body), 'createUserDoc が merge の上書きに戻っている')
+  const st = strip(readFileSync(join(root, 'src/store.jsx'), 'utf8'))
+  ok(/e\.idTaken/.test(st) && /すでに台帳にある/.test(st), '名簿の取り込みが、書かなかった行の件数と理由を出していない')
 }
 
 console.log(`\ncheck-user-id: ${pass} passed, ${fail} failed`)

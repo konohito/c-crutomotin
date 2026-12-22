@@ -3,10 +3,10 @@
    未設定・データ無しなら false を返し、従来のシードデモのまま。
    個人情報を含むため、実データはログイン内（認証後）でのみ読み込む。 */
 import D, { setUsers, replaceMunis, setYears } from '../data/engine.js'
-import { scoreOf, resolveScore, isSex, sexLabelOf, birthYearOf } from '../data/score.js'
+import { scoreOf, resolveScore, normSex, normValues, sexLabelOf, birthYearOf } from '../data/score.js'
 import { dbEnabled, getFs } from './db.js'
 import { assertSavable, assertSmiSavable } from './validate.js'
-import { createUserWithFreshId } from './userId.js'
+import { createUserWithFreshId, createUserWithGivenId } from './userId.js'
 import { errText } from './errmsg.js'
 
 export const realDataEnabled = () => dbEnabled()
@@ -107,7 +107,7 @@ const cleanBirthDate = (s) => { const t = String(s || '').trim(); return t === '
 
 export function toEngineUser(u, measList) {
   /* 性別・生年月日が入っていない人は、空のまま持つ（女・1950 年などで埋めない）。 */
-  const who = { sex: isSex(u.sex) ? u.sex : '', birth: u.birth || null, birthDate: cleanBirthDate(u.birthDate) }
+  const who = { sex: normSex(u.sex), birth: u.birth || null, birthDate: cleanBirthDate(u.birthDate) }
   const meas = {}, inbody = {}, kcl = {}, series = []
   for (const m of measList) {
     // 評価年の修正で別年度に移した元ドキュメント。監査のため残すが表示・集計には使わない
@@ -238,7 +238,7 @@ export async function saveUserFields(id, patch, districtChange = 'fix') {
 // 新規利用者の文書の中身。venueName＝行政区。muni はメモリの id と一致させる（再読込後もフィルタが揃うように）。
 function userDocOf(u) {
   return {
-    name: u.name || '', kana: u.kana || '', sex: isSex(u.sex) ? u.sex : '',
+    name: u.name || '', kana: u.kana || '', sex: normSex(u.sex),
     birth: u.birth ?? null, birthDate: u.birthDate || '',
     muni: u.muni || '', muniName: u.muniName || '', region: u.region || '',
     ward: u.venueName || '', venueCode: u.venueCode ?? null,
@@ -247,11 +247,12 @@ function userDocOf(u) {
   }
 }
 
-// ID が決まっている新規利用者を Firestore に保存（CSV に ID が書いてある行など）。
+/* ID が決まっている新規利用者を Firestore に保存（CSV に ID が書いてある行など）。
+   ★その ID がもう台帳に在れば書かない（失敗にする。e.idTaken = true）。上書きしない。 */
 export async function createUserDoc(u) {
   if (!dbEnabled()) return
   const { fs, db } = await getFs()
-  await fs.setDoc(fs.doc(db, 'users', u.id), userDocOf(u), { merge: true })
+  await createUserWithGivenId({ fs, db }, { id: u.id, docOf: () => userDocOf(u) })
 }
 
 /* 参加者 ID を採番して新規利用者を保存する。u.id に決まった ID を入れて返す。
@@ -290,6 +291,12 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
     : ((u && u.series || []).find(r => key ? r.key === key : false)
       || (key ? null : (u && u.meas[year]) || null))
   const oldKey = target ? target.key : null
+  /* 保存してある点（axes / total）を書き換えるのは「測定値が変わったとき」だけ。
+     ・測定値が 1 つも変わっていない保存（評価日だけ直した等）では点に触らない
+       ＝過去の記録の点を、日付の訂正のついでに新しい式で付け直さない
+     ・性別が入っていない人は採点できないので、保存してあった点を null で上書きしない */
+  const sameValues = !!target && JSON.stringify(normValues(target.values)) === JSON.stringify(s.values)
+  const writeScore = !!u && !!normSex(u.sex) && !sameValues
   /* 新規の測定で評価日が渡されなかった場合は「今日」を入れる。
      日付が無いと年度キーのままになり、同じ年度に 2 回測ったときに
      また上書きで消えてしまうため（この不具合の再発防止）。 */
@@ -304,8 +311,8 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
     const { fs, db } = await getFs()
     const doc = { userId: id, year: Number(year), values: s.values }
     /* 点も一緒に保存する（これ以降は「保存してある点」がこの記録の点になる）。
-       測定値だけ直して点が古いまま残る、を防ぐ。採点できない人（性別・生年月日なし）は null。 */
-    if (u) { doc.axes = s.axes; doc.total = s.total }
+       測定値だけ直して点が古いまま残る、を防ぐ。writeScore の決まりは上を参照。 */
+    if (writeScore) { doc.axes = s.axes; doc.total = s.total }
     if (d !== undefined) doc.date = d
     /* 過去の測定を足すとき、その評価日に無効化済みのドキュメントが残っていることがある
        （引っ越しや訂正のあと）。merge で書くと voided が立ったままになり、
@@ -336,8 +343,15 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
   }
   if (u) {
     const rec = target || { values: {}, axes: null, total: null, date: null, review: false, year: Number(year), key: newKey, source: '' }
-    rec.values = s.values; rec.axes = s.axes; rec.total = s.total
-    rec.stored = { axes: s.axes, total: s.total }
+    rec.values = s.values
+    if (writeScore) {
+      rec.axes = s.axes; rec.total = s.total
+      rec.stored = { axes: s.axes, total: s.total }
+    } else {
+      // 点を保存し直していないので、保存してある点（あれば）から出し直すだけ
+      const r = resolveScore(u, s.values, rec.stored || null)
+      rec.axes = r.axes; rec.total = r.total
+    }
     if (d !== undefined) rec.date = d
     if (!rec.date) rec.date = null
     rec.year = Number(year); rec.key = newKey

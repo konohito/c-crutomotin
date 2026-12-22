@@ -297,7 +297,7 @@ export default function Analytics() {
               <span className="t-num" style={{ fontSize: 28, fontWeight: 700, color: 'var(--fg-1)' }}>{kclScopeC.total}</span>
               <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>名</span>
               {kclScopeC.undecided > 0 && (
-                <span style={{ fontSize: 12, color: 'var(--warning-700)', marginLeft: 'auto' }}>未回答があります <b className="t-num">{kclScopeC.undecided}</b> 名</span>
+                <span style={{ fontSize: 12, color: 'var(--warning-700)', marginLeft: 'auto' }}>未回答などで判定できない <b className="t-num">{kclScopeC.undecided}</b> 名</span>
               )}
             </div>
           </div>

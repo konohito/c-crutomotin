@@ -2,7 +2,7 @@ import { useState } from 'react'
 import D from '../data/engine.js'
 import { useStore, memosFor } from '../store.jsx'
 import { deltaOf, eraOf, fmtD, radarGeo, colsPlus, itemAvg, autoLines, muniBmiAvg, frailtyOf, FRAIL_LEVELS, seriesOf, measAxisLabel } from '../lib/helpers.js'
-import { kclScore, kclLevel, KCL_LEVELS, KCL_DOMAINS } from '../data/kihon.js'
+import { kclScore, kclLevel, kclUndecidedText, KCL_LEVELS, KCL_DOMAINS } from '../data/kihon.js'
 import { realDataEnabled, addUserMemo } from '../lib/realdata.js'
 import { planUserDeletion, deleteUser } from '../lib/deletion.js'
 import { wardLabel } from '../lib/db.js'
@@ -162,7 +162,7 @@ export default function Detail() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
             <span className="chip t-num" style={{ height: 22, fontSize: 11.5 }}>ID {u.id}</span>
-            <span className="chip" style={{ height: 22, fontSize: 11.5 }}><span className="t-num">{u.age != null ? u.age : '—'}</span> 歳 · {u.sexLabel || '性別なし'}</span>
+            <span className="chip" style={{ height: 22, fontSize: 11.5 }}>{u.age != null ? <><span className="t-num">{u.age}</span> 歳</> : '年齢 — 生年月日を入れてください'} · {u.sexLabel || '性別 未選択'}</span>
             <span className="chip" style={{ height: 22, fontSize: 11.5 }}>{u.muniName} · {u.venueName}</span>
             {/* 測定「回」数は測定日ごとの件数（同じ年度に 2 回測れば 2 回と数える） */}
             <span className="chip" style={{ height: 22, fontSize: 11.5, background: 'var(--brand-50)', color: 'var(--brand-700)' }}>測定 <span className="t-num" style={{ margin: '0 3px' }}>{sr.length}</span> 回</span>
@@ -172,8 +172,8 @@ export default function Detail() {
               </span>
             )}
             {kcl && kcl.target === null && (
-              <span className="chip" title={'未回答の設問: No.' + kcl.unanswered.join('・')} style={{ height: 22, fontSize: 11.5, background: 'var(--warning-50)', color: 'var(--warning-700)', fontWeight: 600 }}>
-                問診 未回答があります
+              <span className="chip" title={kcl.unanswered.length ? '未回答の設問: No.' + kcl.unanswered.join('・') : kclUndecidedText(kcl)} style={{ height: 22, fontSize: 11.5, background: 'var(--warning-50)', color: 'var(--warning-700)', fontWeight: 600 }}>
+                {kcl.unanswered.length ? '問診 未回答があります' : '問診 No.12 を判定できません'}
               </span>
             )}
             {kcl && kcl.target && (
@@ -382,7 +382,7 @@ export default function Detail() {
                       <span style={{ color: 'var(--fg-3)', fontSize: 11.5 }}>{kcl.reasons.map(r => r.label).join(' / ')}</span>
                     </div>
                   ) : kcl.target === null ? (
-                    <div style={{ fontSize: 12.5, color: 'var(--warning-700)' }}>未回答があります（{kcl.unanswered.length} 問）。事業対象者の判定はまだ決められません</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--warning-700)' }}>{kclUndecidedText(kcl)}。事業対象者の判定はまだ決められません</div>
                   ) : (
                     <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>事業対象者の該当基準には当てはまりません</div>
                   )}

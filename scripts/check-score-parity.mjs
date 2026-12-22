@@ -24,7 +24,7 @@ import D, { setUsers, replaceMunis, setYears } from '../src/data/engine.js'
 import { scoreOf, resolveScore, axesOf, totalOf, hasValue, AXIS_IDS } from '../src/data/score.js'
 import { toEngineUser, rescoreUser } from '../src/lib/realdata.js'
 import { buildMeasurementDoc } from '../src/lib/db.js'
-import { kclScore, kclJudgeLabel, KCL_QUESTIONS, KCL_DOMAINS } from '../src/data/kihon.js'
+import { kclScore, kclJudgeLabel, kclUndecidedText, KCL_QUESTIONS, KCL_DOMAINS } from '../src/data/kihon.js'
 import { commentFor, frailtyOf, radarFns } from '../src/lib/helpers.js'
 import CsvExport, { buildExport } from '../src/screens/CsvExport.jsx'
 import { StoreProvider } from '../src/store.jsx'
@@ -171,6 +171,20 @@ console.log('== 1. 全軸を測り、性別・生年月日がある人の点は�
     cmp(u, { walk5: asStr(r1(R() * 14)), walk5max: asStr(r1(R() * 10)), balR: asStr(r1(R() * 62)), balL: asStr(r1(R() * 62)), gripR: asStr(r1(R() * 55)), gripL: asStr(r1(R() * 55)), tug: asStr(r1(R() * 28)), height: asStr(r1(120 + R() * 70)), weight: asStr(r1(25 + R() * 90)) }, 'ばらばらの値')
   }
   ok(n > 100000, `突き合わせの件数が少ない（${n}）`)
+  /* ★レビューで見つかった 2 つ（2026-12-22）。どちらも変える前は点が出ていた
+     ・性別あり・生年月日なし・全項目あり … 採点に生年月日は使わない。空でも同じ点
+     ・BMI は入っているが身長か体重が無い … BMI の値があれば体格は測った扱い。同じ点 */
+  for (const sex of ['M', 'F']) {
+    for (const who of [{ id: '90001', name: '検査', sex }, { id: '90001', name: '検査', sex, birthDate: '—' }, { id: '90001', name: '検査', sex, birthDate: '', birth: null }]) {
+      cmp(who, BASE, '生年月日なし')
+      cmp(who, { ...BASE, walk5: 7.4, gripR: 16, gripL: 15.5, tug: 13 }, '生年月日なし')
+    }
+    for (const b of [15.4, 17.9, 21.3, 24.9, 28.6]) {
+      cmp(WHO(sex), { ...BASE, height: null, weight: null, bmi: b }, 'BMI だけ（身長・体重なし）')
+      cmp(WHO(sex), { ...BASE, height: null, bmi: b }, 'BMI あり・身長なし')
+      cmp(WHO(sex), { ...BASE, weight: undefined, bmi: b }, 'BMI あり・体重なし')
+    }
+  }
   eq(diff, 0, `全軸を測った ${n} 通りのうち、変える前と点が違った数。例: ${first.join(' ／ ')}`)
 
   /* 読み取りの本登録（buildMeasurementDoc）が保存する点も、全軸そろっていれば変える前と同じ */
@@ -393,13 +407,15 @@ console.log('== 5. 問診: 未回答が混ざるときの判定（総当たり�
     const want = lo ? true : (hi ? null : false)
     seen[String(kc.target)]++
     const pointsOk = KCL_QUESTIONS.every(q => kc.points[q.no] === p[q.no])
-    const blanks = KCL_QUESTIONS.filter(q => p[q.no] === null).map(q => q.no)
+    /* 未回答に数えるのは本人が答える 24 問だけ。No.12（BMI から出す）は別に bmiUnknown で持つ */
+    const blanks = KCL_QUESTIONS.filter(q => q.pointOn !== 'bmi' && p[q.no] === null).map(q => q.no)
+    const bmiOk = kc.bmiUnknown === (p[12] === null)
     const totalOk = kc.total === Object.values(p).reduce((a, b) => a + (b || 0), 0)
     const label = kclJudgeLabel(kc)
-    const labelOk = label === (want === true ? '該当' : want === false ? '非該当' : '未回答があります')
-    if (kc.target !== want || !pointsOk || !totalOk || !labelOk || JSON.stringify(kc.unanswered) !== JSON.stringify(blanks)) { bad++; if (!sample) sample = JSON.stringify({ raw, bmi, got: kc.target, want }) }
+    const labelOk = label === (want === true ? '該当' : want === false ? '非該当' : (blanks.length ? '未回答があります' : '判定できません（身長・体重なし）'))
+    if (!bmiOk || kc.target !== want || !pointsOk || !totalOk || !labelOk || JSON.stringify(kc.unanswered) !== JSON.stringify(blanks)) { bad++; if (!sample) sample = JSON.stringify({ raw, bmi, got: kc.target, want }) }
     // 全部答えた人（BMI あり）は、未回答なし・判定は true / false のどちらか
-    if (!blanks.length) ok(kc.target === judgeFull(p), '全部答えた人の判定が、変える前の式と違う')
+    if (!blanks.length && p[12] !== null) ok(kc.target === judgeFull(p), '全部答えた人の判定が、変える前の式と違う')
   }
   for (const pBlank of [0, 0.03, 0.1, 0.3, 0.6, 0.9]) for (const pHit of [0, 0.1, 0.3, 0.5, 0.8]) for (let i = 0; i < 700; i++) tryOne(pBlank, pHit)
   eq(bad, 0, '判定が答え合わせと違う件数。例: ' + sample)
@@ -458,8 +474,48 @@ console.log('== 5. 問診: 未回答が混ざるときの判定（総当たり�
   eq(kclJudgeLabel(null), '', '問診の記録が無いときの表示')
   for (const raw of [undefined, null, {}, { 1: 'はい', 2: true, 3: '', 4: 'YES' }]) {
     const kc = kclScore({ kcl: { 2025: { raw } }, meas: {} }, 2025)
-    eq([kc.target, kc.total, kc.unanswered.length], [null, 0, 25], `回答が ${JSON.stringify(raw)} のとき（はい/いいえ 以外は未回答）`)
+    eq([kc.target, kc.total, kc.unanswered.length, kc.bmiUnknown], [null, 0, 24, true], `回答が ${JSON.stringify(raw)} のとき（はい/いいえ 以外は未回答）`)
   }
+}
+
+console.log('== 5b. 性別の書き方のゆれ・No.12 の扱い（レビューで見つかったもの） ==')
+{
+  /* 台帳の性別が 'M' / 'F' ちょうどでない人。変える前は「'M' でなければ女」と出していた。
+     読むときに寄せる（台帳の値は書き換えない）。寄せられない文字は空（女と決めつけない） */
+  const mainLabel = (sx) => (sx === 'M' ? '男' : '女') // 変える前の出し方（CsvExport の「性別」は u.sexLabel）
+  const savedUsers = D.users.slice()
+  for (const raw of ['F', '女', '女性', 'f', 'F ', ' F', 'Ｆ', 'female', 'Female']) {
+    const doc = { id: '90021', name: '検査', sex: raw }
+    const before = JSON.stringify(doc)
+    const eu = toEngineUser(doc, [{ _id: '90021_20251001', year: 2025, date: '2025/10/01', values: clone(BASE) }])
+    eq([eu.sex, eu.sexLabel], ['F', mainLabel(raw)], `性別「${raw}」の読み方（変える前と同じ「女」）`)
+    eq(eu.meas[2025].total, oldScoreOf('F', BASE).total, `性別「${raw}」の人が採点されない`)
+    eq(JSON.stringify(doc), before, `性別「${raw}」を読むときに、台帳の値を書き換えた`)
+    setUsers([eu])
+    for (const fmt of ['gov', 'std', 'area']) {
+      const ex = buildExport({ expYear: 2025, expScope: 'all', expWard: 'all', expFormat: fmt })
+      eq(ex.rows[0][ex.header.indexOf('性別')], mainLabel(raw), `出力（${fmt}）の「性別」が変える前と違う（台帳の値「${raw}」）`)
+    }
+  }
+  /* 男の書き方のゆれ。変える前は 'M' ちょうど以外を「女」と出していた（誤り）。いまは「男」 */
+  for (const raw of ['M', '男', '男性', 'm', 'M ', 'Ｍ', 'male']) {
+    const eu = toEngineUser({ id: '90022', name: '検査', sex: raw }, [{ _id: '90022_20251001', year: 2025, date: '2025/10/01', values: clone(BASE) }])
+    eq([eu.sex, eu.sexLabel, eu.meas[2025].total], ['M', '男', oldScoreOf('M', BASE).total], `性別「${raw}」の読み方`)
+  }
+  for (const raw of ['', null, undefined, '?', '不明', 'x', 0, 1, true]) {
+    const eu = toEngineUser({ id: '90023', name: '検査', sex: raw }, [{ _id: '90023_20251001', year: 2025, date: '2025/10/01', values: clone(BASE) }])
+    eq([eu.sex, eu.sexLabel, eu.meas[2025].total], ['', '', null], `読めない性別（${JSON.stringify(raw)}）を女・男と決めつけた`)
+  }
+  setUsers(savedUsers)
+  /* No.12（BMI から出す設問）は「未回答」に数えない。判定できないときは別の文で出す */
+  const all = Object.fromEntries(KCL_QUESTIONS.filter(q => q.pointOn !== 'bmi').map(q => [q.no, q.no === 11 ? 'yes' : (q.pointOn === 'yes' ? 'no' : 'yes')]))
+  const kc = kclScore({ kcl: { 2025: { raw: all } }, meas: { 2025: { values: { bmi: null } } } }, 2025)
+  eq([kc.unanswered.length, kc.bmiUnknown, kc.target, kc.points[12]], [0, true, null, null], '全部答えたが身長・体重が無い人（No.11 が該当 → 低栄養は No.12 しだい）')
+  eq(kclJudgeLabel(kc), '判定できません（身長・体重なし）', '全部答えた人に「未回答があります」と出る')
+  eq(kclUndecidedText(kc), '身長・体重が無いため No.12 を判定できません', '画面に出す理由')
+  const kc2 = kclScore({ kcl: { 2025: { raw: { ...all, 1: undefined, 11: 'no' } } }, meas: { 2025: { values: { bmi: null } } } }, 2025)
+  eq([kc2.unanswered, kc2.bmiUnknown], [[1], true], '未回答の一覧に No.12 が混ざっている')
+  for (const p of ['src/screens/Detail.jsx', 'src/screens/PdfExport.jsx']) ok(/kclUndecidedText/.test(readFileSync(join(root, p), 'utf8')), p + ' が未回答の数を自前で書いている（No.12 を分けて出さない）')
 }
 
 console.log('== 6. 空欄だらけの人でも、画面・結果票・出力に「null」「NaN」「undefined」が出ない ==')
@@ -536,11 +592,11 @@ console.log('== 6. 空欄だらけの人でも、画面・結果票・出力に�
   /* 言葉の中身: 採点しない人には理由を出す・測っていない軸は「未測定」・年齢は「null 歳」にしない */
   setUsers(list)
   const d2 = draw('個人詳細 90002', Detail, { detId: '90002' })
-  ok(/性別と生年月日を入れてください/.test(d2), '性別・生年月日が無い人の個人詳細に「入れてください」が出ていない')
+  ok(/性別を入れてください/.test(d2) && /生年月日を入れてください/.test(d2), '性別・生年月日が無い人の個人詳細に「入れてください」が出ていない')
   ok(/未測定/.test(d2), '採点しない人の個人詳細に「未測定」が出ていない')
   ok(!/\d+\s*歳/.test(d2.slice(0, d2.indexOf('基本情報') > 0 ? d2.indexOf('基本情報') : 400)), '生年月日が無い人に年齢が出ている')
   const p2 = draw('結果票 90002', PdfExport, { pdfMode: 'single', pdfUser: '90002', pdfYear: Y, pdfMuni: 'm1' })
-  ok(/性別と生年月日を入れてください/.test(p2) && /未測定/.test(p2), '性別・生年月日が無い人の結果票に「入れてください」「未測定」が出ていない')
+  ok(/性別を入れてください/.test(p2) && /未測定/.test(p2), '性別・生年月日が無い人の結果票に「入れてください」「未測定」が出ていない')
   const d6 = draw('個人詳細 90006', Detail, { detId: '90006' })
   ok(/未測定/.test(d6), '一部だけ測った人の個人詳細に「未測定」が出ていない')
   // 所見文・フレイル・レーダーは、点や値が無くても落ちない・測っていない軸に触れない

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { dbEnabled, wardLabel, watchWalkins, updateWalkin, deleteWalkin, clearWalkInFlag, commitRecognition, commitKclRecognition, deleteSheetImage, sheetImageUrl } from '../lib/db.js'
-import { createUserWithNewId, saveMeasurement, measKey } from '../lib/realdata.js'
+import { createUserWithNewId, saveUserFields, saveMeasurement, measKey } from '../lib/realdata.js'
 import { wardIdCode, muniOfWard, batchDate } from '../lib/helpers.js'
 import { findExisting } from '../lib/merge.js'
 import { Card, Select, Help } from '../ui/kit.jsx'
@@ -54,6 +54,9 @@ export default function WalkIn() {
   const { state, set, showToast } = useStore()
   const [entries, setEntries] = useState(dbEnabled() ? [] : DEMO_ENTRIES)
   const [busy, setBusy] = useState('')
+  /* 仮登録の途中で失敗したとき、その読み取りのために作った利用者を覚えておく（読み取り ID → 利用者）。
+     覚えていないと、やり直すたびに別の番号でもう 1 人できる（利用者だけ残って測定が無い人が増える）。 */
+  const made = useRef({})
   // 一覧を読めなかったとき（0 件と見分けるため）
   const [loadErr, setLoadErr] = useState('')
   // 仮登録フォーム(開いているエントリ 1 件分)
@@ -193,7 +196,9 @@ export default function WalkIn() {
     /* 二重登録の防止。以前は「同じ日に仮登録した人」としか照合しておらず、
        台帳に既にいる方や、別の地区で登録済みの方を見落として別人として登録されていた。
        ここでは地区・市町村をまたいで台帳全体を照合する。 */
-    const hits = findExisting({ name: f.name, kana: f.kana, birthDate: f.birth, sex: f.sex })
+    /* やり直しのとき、前回の途中で作ったこの方自身は「すでに居る方」に数えない */
+    const mine = made.current[e.id]
+    const hits = findExisting({ name: f.name, kana: f.kana, birthDate: f.birth, sex: f.sex }).filter(h => !(mine && h.user.id === mine.id))
     if (hits.length) {
       const h = hits[0]
       const where = `${h.user.muniName} ${h.user.venueName || '—'}`
@@ -204,6 +209,8 @@ export default function WalkIn() {
       if (!window.confirm(msg)) return
     }
     setBusy(e.id)
+    /* どこまでできたか（失敗の知らせに使う）。id = 登録できた利用者、saved = 測定値・問診回答まで保存できた */
+    let step = { id: '', saved: false }
     try {
       const code = wardIdCode(ward) ?? (mu.venues && mu.venues[0] ? mu.venues[0][0] : 900)
       // 市町村は選んだ行政区から引く。以前はマスタ先頭（利用者数の一番多い市町村）に固定されており、
@@ -211,18 +218,31 @@ export default function WalkIn() {
       const owner = muniOfWard(ward) || mu
       // 生年月日・性別が空なら空のまま登録する（1950 年・女で埋めない）
       const birth = D.birthYearOf(f.birth)
-      const u = {
-        id: '', name: f.name.trim(), kana: f.kana.trim(),
-        sex: f.sex, sexLabel: D.sexLabelOf(f.sex), birth,
-        birthDate: f.birth.trim(), age: birth ? D.CUR - birth : null,
-        muni: owner.id, muniName: owner.name, region: owner.region,
-        venueCode: code, venueName: ward, phone: '', careLevel: '',
-        joined: D.CUR, isNew: true, walkIn: true, theta: 0, meas: {}, inbody: {}, kcl: {},
+      let u = made.current[e.id] || null
+      if (u) {
+        /* 前回の途中まで（利用者の登録まで）はできている。同じ方を使い、入力を直していればそれだけ保存する */
+        const patch = {}
+        if (f.name.trim() !== u.name) patch.name = f.name.trim()
+        if (f.kana.trim() !== u.kana) patch.kana = f.kana.trim()
+        if (f.sex !== u.sex) patch.sex = f.sex
+        if (f.birth.trim() !== (u.birthDate || '')) patch.birthDate = f.birth.trim()
+        if (Object.keys(patch).length) await saveUserFields(u.id, patch)
+      } else {
+        u = {
+          id: '', name: f.name.trim(), kana: f.kana.trim(),
+          sex: f.sex, sexLabel: D.sexLabelOf(f.sex), birth,
+          birthDate: f.birth.trim(), age: birth ? D.CUR - birth : null,
+          muni: owner.id, muniName: owner.name, region: owner.region,
+          venueCode: code, venueName: ward, phone: '', careLevel: '',
+          joined: D.CUR, isNew: true, walkIn: true, theta: 0, meas: {}, inbody: {}, kcl: {},
+        }
+        /* 参加者 ID は保存と同時に決まる（2 台で同時に仮登録しても同じ番号にならない）。
+           名簿に足すのは保存できてから（先に足すと、保存に失敗した方が画面にだけ残る）。 */
+        await createUserWithNewId(u, code)
+        D.users.push(u)
+        made.current[e.id] = u
       }
-      /* 参加者 ID は保存と同時に決まる（2 台で同時に仮登録しても同じ番号にならない）。
-         名簿に足すのは保存できてから（先に足すと、保存に失敗した方が画面にだけ残る）。 */
-      await createUserWithNewId(u, code)
-      D.users.push(u)
+      step = { id: u.id, saved: false }
       // 問診票(R7-03W)の読み取りは回答を保存して終了(測定値は記録用紙側で登録)
       if (e.kcl) {
         // 仮登録した方の問診票も測定日（撮影日）を渡す（上と同じ理由）
@@ -232,7 +252,9 @@ export default function WalkIn() {
         const clean = {}
         Object.entries(ans).forEach(([k, v]) => { if (v === 'yes' || v === 'no') clean[k] = v })
         u.kcl[kYear] = { raw: clean, date: kDate }
+        step.saved = true
         await updateWalkin(e.id, { walkinStatus: 'committed', userId: u.id, userName: u.name })
+        delete made.current[e.id]
         deleteSheetImage(e.storagePath).catch(() => {})
         if (!dbEnabled()) setEntries(prev => prev.map(x => x.id === e.id ? { ...x, walkinStatus: 'committed', userId: u.id, userName: u.name } : x))
         setOpenId('')
@@ -251,13 +273,23 @@ export default function WalkIn() {
       const nums = {}
       D.SHEET_COLS.forEach(cid => { nums[cid] = finalValues[cid] == null ? null : Math.round(parseFloat(finalValues[cid]) * 10) / 10 })
       await saveMeasurement(u.id, mYear, nums, mDate, measKey(u.id, mDate, mYear), { force })
+      step.saved = true
       await updateWalkin(e.id, { walkinStatus: 'committed', userId: u.id, userName: u.name })
+      delete made.current[e.id]
       deleteSheetImage(e.storagePath).catch(() => {})
       if (!dbEnabled()) setEntries(prev => prev.map(x => x.id === e.id ? { ...x, walkinStatus: 'committed', userId: u.id, userName: u.name } : x))
       setOpenId('')
       set(s => ({ rev: s.rev + 1 }))
       showToast(`仮登録して測定値を取り込みました（ID ${u.id}）。結果用紙が出力できます`)
-    } catch (err) { showToast(failText('仮登録に失敗しました', err)) }
+    } catch (err) {
+      /* 何ができて何ができなかったかを出す（全部失敗したように見せない）。
+         やり直しは同じ ID の続きから（made が覚えている）。 */
+      const what = e.kcl ? '問診回答' : '測定値'
+      if (step.saved) showToast(failText(`ID ${step.id} の利用者と${what}は保存できました。この一覧の更新だけできていません。もう一度押してください`, err))
+      else if (step.id) showToast(failText(`ID ${step.id} で利用者は登録できましたが、${what}を保存できませんでした。もう一度押すと同じ ID のまま続きから保存します`, err))
+      else showToast(failText('仮登録に失敗しました', err))
+      if (step.id) set(s2 => ({ rev: s2.rev + 1 }))
+    }
     setBusy('')
   }
 

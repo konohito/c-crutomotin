@@ -46,6 +46,16 @@ const r1 = (n) => Math.round(n * 10) / 10
 const bmiFrom = (h, w) => (h && w ? r1(w / Math.pow(h / 100, 2)) : null)
 
 export const isSex = (s) => s === 'M' || s === 'F'
+/* 台帳の性別の文字を M / F に寄せて読む（前後の空白・大文字小文字・全角・「男／女／男性／女性」）。
+   読めなければ ''。★読むだけ。台帳に保存してある値は書き換えない。
+   以前は 'M' と完全に一致しないものを全部「女」と出していた。寄せずに空にすると、
+   「女」「f」「F 」と保存してある人の性別が黙って消え、採点もされなくなる。 */
+export function normSex(s) {
+  const t = String(s == null ? '' : s).trim().toUpperCase().replace(/Ｍ/g, 'M').replace(/Ｆ/g, 'F')
+  if (t === 'M' || t === 'MALE' || t === '男' || t === '男性') return 'M'
+  if (t === 'F' || t === 'FEMALE' || t === '女' || t === '女性') return 'F'
+  return ''
+}
 export const sexLabelOf = (s) => (s === 'M' ? '男' : s === 'F' ? '女' : '')
 
 /* 生年月日の文字から生まれた年を読む。読めなければ null（★1950 などで埋めない）。 */
@@ -58,14 +68,11 @@ export function birthYearOf(sv) {
 }
 export const hasBirth = (u) => !!(u && (u.birth || birthYearOf(u.birthDate)))
 
-/* 採点できない理由（画面にそのまま出す文）。採点できるなら ''。 */
+/* 採点できない理由（画面にそのまま出す文）。採点できるなら ''。
+   ★採点に要るのは性別だけ（点の境目が男女で違う）。生年月日は採点に使わないので、
+     空でも採点する。生年月日が要るのは年齢・年代を出す場面だけ。 */
 export function scoreBlock(u) {
-  const noSex = !u || !isSex(u.sex)
-  const noBirth = !hasBirth(u)
-  if (noSex && noBirth) return '性別と生年月日を入れてください'
-  if (noSex) return '性別を入れてください'
-  if (noBirth) return '生年月日を入れてください'
-  return ''
+  return (!u || !normSex(u.sex)) ? '性別を入れてください' : ''
 }
 
 const emptyAxes = () => ({ walk: null, balance: null, grip: null, mobility: null, body: null })
@@ -75,9 +82,10 @@ export function axesOf(sex, v) {
   if (!isSex(sex) || !v) return emptyAxes()
   const bal = bestOf2(v.balR, v.balL)
   const grip = bestOf2(v.gripR, v.gripL)
-  const bmi = hasValue(v.height) && hasValue(v.weight)
-    ? (hasValue(v.bmi) ? Number(v.bmi) : bmiFrom(Number(v.height), Number(v.weight)))
-    : null
+  /* 体格: BMI の値が入っていれば測った扱い（身長・体重が記録に無くても。これまでと同じ点）。
+     BMI が無いときは身長・体重の両方から出す。どちらかが無ければ測っていない。 */
+  const bmi = hasValue(v.bmi) ? Number(v.bmi)
+    : (hasValue(v.height) && hasValue(v.weight) ? bmiFrom(Number(v.height), Number(v.weight)) : null)
   return {
     walk: hasValue(v.walk5) ? score4(TH.walk[sex], v.walk5 / 5, true) : null, // 5m 合計秒 → 秒/m(例: 3.0秒 → 0.6 → 5点)
     balance: bal !== null ? score4(TH.balance[sex], bal, false) : null,
@@ -114,7 +122,7 @@ export function normValues(v) {
 export function scoreOf(user, v) {
   const values = normValues(v)
   if (scoreBlock(user)) return { values, axes: emptyAxes(), total: null }
-  const axes = axesOf(user.sex, values)
+  const axes = axesOf(normSex(user.sex), values)
   return { values, axes, total: totalOf(axes) }
 }
 
@@ -148,7 +156,7 @@ const sameAxes = (a, b) => !!a && !!b && AXIS_IDS.every(k => a[k] === b[k])
    戻り値: { values, axes, total, kept }（kept=true は保存してある点をそのまま出した） */
 export function resolveScore(user, v, stored) {
   if (stored && typeof stored.total === 'number' && stored.axes) {
-    const old = legacyScoreOf(user ? user.sex : undefined, v)
+    const old = legacyScoreOf(user ? normSex(user.sex) : undefined, v)
     if (old.total === stored.total && sameAxes(old.axes, stored.axes)) {
       return { values: old.values, axes: { ...stored.axes }, total: stored.total, kept: true }
     }

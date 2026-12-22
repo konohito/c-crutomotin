@@ -94,6 +94,12 @@ console.log('== 失敗したのに成功に見える書き方に戻っていな�
 
   const wk = strip(read('src/screens/WalkIn.jsx'))
   before(wk, 'await clearWalkInFlag(e.userId)', 'u.walkIn = false', '当日受付の正式登録: 保存してから画面を直す')
+  /* 仮登録: 途中で失敗したら、作った利用者を覚えておき、やり直しで別の番号をもう 1 つ作らない */
+  ok(/let u = made\.current\[e\.id\] \|\| null/.test(wk) && /made\.current\[e\.id\] = u/.test(wk), '当日受付の仮登録: 作った利用者を覚えていない（やり直すと 2 人できる）')
+  before(wk, 'made.current[e.id] = u', 'step.saved = true', '当日受付の仮登録: 覚えるのは測定・問診の保存より前')
+  ok((wk.match(/delete made\.current\[e\.id\]/g) || []).length === 2, '当日受付の仮登録: 終わったら覚えを消す（問診・測定の 2 か所）')
+  ok(/step\.saved\)\s*showToast\(failText\(`ID \$\{step\.id\} の利用者と/.test(wk), '当日受付の仮登録: 測定まで保存できたのに「失敗しました」とだけ出す')
+  ok(/else if \(step\.id\) showToast\(failText\(`ID \$\{step\.id\} で利用者は登録できましたが/.test(wk), '当日受付の仮登録: 利用者だけできたことを出していない')
 
   const kit = strip(read('src/ui/kit.jsx'))
   ok(/isFailMsg/.test(kit) && /name="warn"/.test(kit), '失敗の知らせに緑のチェックを付けない')
