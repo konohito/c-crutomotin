@@ -45,7 +45,7 @@ export default function IdLookup() {
       catch { try { text = new TextDecoder('shift-jis').decode(buf) } catch { text = new TextDecoder().decode(buf) } }
       const r = lookupIdsFromCsv(text, D.users)
       setRes(r); setFname(file.name); setBusy(false)
-      if (r.error) showToast(r.error)
+      if (r.error) showToast('ファイルを読み取れませんでした。' + r.error)
       else showToast(`${r.counts.total} 名を照合しました`)
     }
     reader.onerror = () => { setBusy(false); showToast('ファイルを読めませんでした') }

@@ -3,7 +3,7 @@ import D from './data/engine.js'
 import { csvSplit } from './lib/helpers.js'
 import { dbEnabled } from './lib/db.js'
 import { createUserDoc, createUserWithNewId, saveUserFields, saveMeasurement, saveInbody, measKey } from './lib/realdata.js'
-import { failText } from './lib/errmsg.js'
+import { failText, isFailMsg } from './lib/errmsg.js'
 
 // 読み取り設定（プロトタイプの props 相当）
 export const CONF_THRESHOLD = 80  // 信頼度しきい値(%)
@@ -100,8 +100,8 @@ export function StoreProvider({ children, initial }) {
   const showToast = useCallback((msg) => {
     clearTimeout(timers.current.toast)
     setState(s => ({ ...s, toast: msg }))
-    /* 失敗の知らせは理由が続くので長めに出す（2.8 秒では読み切れない） */
-    const bad = /失敗|ません|残っています/.test(String(msg || ''))
+    /* 失敗の知らせは理由が続くので長めに出す（2.8 秒では読み切れない）。判定は errmsg.js の 1 か所 */
+    const bad = isFailMsg(msg)
     timers.current.toast = setTimeout(() => setState(s => ({ ...s, toast: null })), bad ? 7000 : 2800)
   }, [])
 

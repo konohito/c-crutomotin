@@ -111,7 +111,7 @@ console.log('== 読み込みの失敗を「空」と見せない ==')
     ok(/setLoadErr\(true\)/.test(s) && /手帳を読み込めませんでした/.test(s), `${p}: 読めなかったことを出す`)
   }
   const cert = strip(read('src/screens/Certificate.jsx'))
-  ok(/setCfgErr\(true\)/.test(cert) && /disabled=\{saving \|\| !dbEnabled\(\) \|\| cfgErr\}/.test(cert), '卒業証書: 設定を読めなかったら保存させない')
+  ok(/setCfgErr\(true\)/.test(cert) && /disabled=\{saving \|\| !dbEnabled\(\) \|\| cfgErr \|\| !cfgReady\}/.test(cert), '卒業証書: 設定を読めなかったら保存させない')
   ok(/setLoadErr\(errText/.test(strip(read('src/screens/WalkIn.jsx'))), '当日受付: 一覧を読めなかったことを出す')
   ok(/setLogErr\(true\)/.test(strip(read('src/screens/Merge.jsx'))), '統合の記録: 読めなかったことを出す')
   ok(/eventsErr: true/.test(strip(read('src/App.jsx'))) && /state\.eventsErr/.test(strip(read('src/screens/Calendar.jsx'))), 'カレンダー: 予定を読めなかったことを出す')

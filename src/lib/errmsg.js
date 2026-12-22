@@ -51,6 +51,13 @@ export function errText(e, fallback = GENERIC_ERR) {
   return fallback
 }
 
+/* うまくいかなかった知らせか（知らせの印と、出しておく長さを決める）。
+   ★判定はここ 1 か所。以前は印（kit.jsx）と長さ（store.jsx）で別々の決まりを持っていて、
+     「入れてください」の知らせは注意の印なのに 2.8 秒で消えていた。
+   ★文言で見分けているので、成功の知らせに「〜していません」「〜してください」と書くと失敗に見える。
+     成功の知らせには書かない（scripts/check-blank-safe.mjs が全部の知らせを見ている）。 */
+export const isFailMsg = (msg) => /失敗|ません|ください|残っています|ないようです/.test(String(msg || ''))
+
 /* 「〜に失敗しました」のあとに理由を続ける。例: failText('保存できませんでした', e) */
 export function failText(head, e) {
   return head + '。' + errText(e)

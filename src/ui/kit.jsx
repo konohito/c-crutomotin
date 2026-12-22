@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './icons.jsx'
+import { isFailMsg } from '../lib/errmsg.js'
 
 export function Card({ children, pad = false, clickable = false, style, onClick, className = '' }) {
   return (
@@ -122,7 +123,7 @@ export function ConfirmModal({ icon = 'warn', title, body, confirmLabel = '実�
 
 /* うまくいかなかった知らせか。
    以前は失敗の知らせにも緑のチェックが付いていて、ぱっと見では成功に見えた。 */
-export const isFailMsg = (msg) => /失敗|ません|ください|残っています|ないようです/.test(String(msg || ''))
+export { isFailMsg }
 
 export function Toast({ msg }) {
   if (!msg) return null

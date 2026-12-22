@@ -124,10 +124,13 @@ export default function Certificate() {
      以前は失敗を捨てて空のままにしていた。空の欄を見て入れ直し「保存する」を押すと、
      登録済みの発行者を上書きしてしまう。読めなかったことを出し、読めるまで保存させない。 */
   const [cfgErr, setCfgErr] = useState(false)
+  /* 読み終わるまでも保存させない。読み込みの途中（やり直しの途中を含む）は欄がまだ空なので、
+     そこで「保存する」を押すと、失敗したときと同じく登録済みの発行者を空で上書きしてしまう。 */
+  const [cfgReady, setCfgReady] = useState(!dbEnabled())
   const loadCfg = () => {
     if (!dbEnabled()) return
-    setCfgErr(false)
-    loadCertConfig().then(setCfg).catch((e) => { console.error('loadCertConfig failed:', e && e.code); setCfgErr(true) })
+    setCfgErr(false); setCfgReady(false)
+    loadCertConfig().then((c) => { setCfg(c); setCfgReady(true) }).catch((e) => { console.error('loadCertConfig failed:', e && e.code); setCfgErr(true) })
   }
   useEffect(() => { loadCfg() }, [])
 
@@ -246,7 +249,7 @@ export default function Certificate() {
                 <Field label="氏名" value={(issuer && issuer.name) || ''} onChange={(v) => updIssuer('name', v)} placeholder="例: 熊本 太郎" />
                 <button className="btn btn-sm" style={{ marginTop: 8, width: '100%' }} onClick={addIssuer}><Icon name="plus" size={13} strokeWidth={2} /> 発行者をもう一人ふやす</button>
               </div>
-              <button className="btn btn-primary btn-sm" disabled={saving || !dbEnabled() || cfgErr} onClick={saveCfg}>{saving ? '保存中…' : '保存する'}</button>
+              <button className="btn btn-primary btn-sm" disabled={saving || !dbEnabled() || cfgErr || !cfgReady} onClick={saveCfg}>{saving ? '保存中…' : '保存する'}</button>
               <div style={{ fontSize: 11, color: 'var(--fg-3)', lineHeight: 1.6 }}>
                 複数の方を登録しておくと、印刷のたびに上の「発行者」で選べます。空欄の項目は証書に出ません
               </div>

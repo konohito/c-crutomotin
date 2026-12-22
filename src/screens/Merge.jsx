@@ -57,7 +57,7 @@ function PairCard({ pair, by, onDone, onOpenDetail }) {
     setBusy(true)
     try {
       const log = await mergeUsers({ keepId, loseId, by })
-      showToast(`${log.keepName} さん（ID ${log.keepId}）に統合しました。測定 ${log.movedCount} 件を付け替え、ID ${log.loseId} は台帳に出ないようにしました（削除はしていません）`)
+      showToast(`${log.keepName} さん（ID ${log.keepId}）に統合しました。測定 ${log.movedCount} 件を付け替え、ID ${log.loseId} は台帳に出ないようにしました（記録は消さずに残してあります）`)
       setConfirm(false)
       onDone()
     } catch (e) { showToast(failText('統合に失敗しました', e)) }
