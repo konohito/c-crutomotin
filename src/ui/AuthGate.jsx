@@ -13,10 +13,10 @@ export const useAuth = () => useContext(AuthCtx)
 // 認証確認中／実データ読込中のスプラッシュ
 function AuthSplash({ label = '読み込んでいます…' }) {
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg-canvas)' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, color: 'var(--fg-3)' }}>
-        <img src={horizontalOrange} alt="Cruto" style={{ height: 26, opacity: 0.9 }} />
-        <div style={{ fontSize: 12.5 }}>{label}</div>
+    <div className="mlg mlg-solo">
+      <div className="mlg-in">
+        <p className="mlg-name">Motion</p>
+        <p className="mlg-wait" role="status">{label}</p>
       </div>
     </div>
   )
@@ -52,17 +52,15 @@ function LoadFailed({ message, onRetry }) {
 // 権限がない（未承認の職員）ときの画面
 function NoAccess() {
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24, background: 'var(--bg-canvas)' }}>
-      <div style={{ maxWidth: 380, textAlign: 'center' }}>
-        <img src={horizontalOrange} alt="Cruto" style={{ height: 26, marginBottom: 18 }} />
-        <div className="card" style={{ padding: '24px 26px' }}>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>閲覧権限がありません</div>
-          <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 8, lineHeight: 1.7 }}>
-            このアカウントは職員として承認されていません。<br />管理者にアカウントの承認を依頼してください。
-          </div>
-          <button className="btn btn-outline" style={{ marginTop: 18 }} onClick={() => signOutUser()}>ログアウト</button>
-        </div>
-      </div>
+    <div className="mlg mlg-solo">
+      <main className="mlg-in">
+        <p className="mlg-name">Motion</p>
+        <h1 className="mlg-h">閲覧権限がありません</h1>
+        <p className="mlg-p">
+          このアカウントは職員として承認されていません。<br />管理者にアカウントの承認を依頼してください。
+        </p>
+        <button className="mlg-btn mlg-btn-ghost" onClick={() => signOutUser()}>ログアウト</button>
+      </main>
     </div>
   )
 }

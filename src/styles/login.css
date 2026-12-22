@@ -1,0 +1,339 @@
+/* ==========================================================================
+   Motion — ログイン前の画面（ログイン／読み込み中／権限なし）の見た目
+   - 業務画面の CSS とぶつからないよう、すべて mlg- で始める
+   - 書体は端末に入っているものだけ（外から読み込まない）
+   - 色は下の変数 1 か所。文字と地の比は 4.5:1 以上（PR の本文に計算値）
+   ========================================================================== */
+.mlg {
+  --mlg-panel: #FFFFFF;
+  --mlg-ink: #0F1422;
+  --mlg-sub: #4B5467;
+  --mlg-ac: #B03F09;
+  --mlg-btnink: #FFFFFF;
+  --mlg-alert: #9C2D1C;
+  --mlg-well: #F5F6F7;
+  --mlg-line: rgba(15, 20, 34, .2);
+  --mlg-line2: #6F7482;
+  --mlg-art-bg: #EEF0F4;
+  --mlg-art-ink: #212838;
+  --mlg-art-ac: #E0600F;
+  --mlg-r: 10px;
+  --mlg-f-sans: "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Meiryo", system-ui, sans-serif;
+  --mlg-f-thin: "Avenir Next", "Helvetica Neue", "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --mlg-f-name: "Avenir Next Condensed", "Avenir Next", "Arial Narrow", "Hiragino Sans", sans-serif;
+  --mlg-f-q: "Didot", "Bodoni 72", "Hoefler Text", "Times New Roman", serif;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--mlg-panel);
+  color: var(--mlg-ink);
+  font-family: var(--mlg-f-sans);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+/* ---- ログイン：左に絵、右に入力 ---- */
+.mlg-split {
+  display: grid;
+  grid-template-columns: 1.14fr .86fr;
+  padding: 22px;
+}
+.mlg-art {
+  position: relative;
+  overflow: hidden;
+  background: var(--mlg-art-bg);
+  border-radius: calc(var(--mlg-r) + 8px);
+  min-height: 320px;
+}
+.mlg-art svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.mlg-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 40px clamp(24px, 6vw, 76px);
+  min-width: 0;
+}
+.mlg-in {
+  width: 100%;
+  max-width: 400px;
+  margin: 0 auto;
+}
+.mlg-eyebrow {
+  font-family: var(--mlg-f-thin);
+  font-size: 13px;
+  letter-spacing: .3em;
+  color: var(--mlg-sub);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.mlg-eyebrow::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--mlg-line);
+}
+.mlg-name {
+  font-family: var(--mlg-f-name);
+  font-style: italic;
+  font-weight: 600;
+  font-size: 50px;
+  line-height: 1.15;
+  letter-spacing: .02em;
+  margin: 14px 0 4px;
+  color: var(--mlg-ac);
+}
+
+/* ---- 入力 ---- */
+.mlg-form {
+  margin-top: 28px;
+  position: relative;
+}
+.mlg-field {
+  display: block;
+  margin: 0 0 18px;
+}
+.mlg-label {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  line-height: 1.4;
+  color: var(--mlg-ink);
+}
+/* 1 つめのラベルの右には「?」が来るので、文字が下にもぐらないよう空けておく */
+.mlg-field:first-child .mlg-label { padding-right: 40px; }
+.mlg .mlg-input {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--mlg-line2);
+  border-radius: var(--mlg-r);
+  background: var(--mlg-panel);
+  color: var(--mlg-ink);
+  font-family: var(--mlg-f-sans);
+  font-size: 17px;
+  letter-spacing: .02em;
+}
+.mlg .mlg-input:focus {
+  outline: none;
+  border-color: var(--mlg-ac) !important;
+  border-radius: var(--mlg-r);
+  box-shadow: 0 0 0 3px rgba(176, 63, 9, .22);
+}
+
+/* ---- ボタン ---- */
+.mlg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 6px;
+  padding: 0 26px;
+  border: 1px solid var(--mlg-ac);
+  border-radius: var(--mlg-r);
+  background: var(--mlg-ac);
+  color: var(--mlg-btnink);
+  font-family: var(--mlg-f-sans);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  transition: filter .2s;
+}
+.mlg-btn:hover { filter: brightness(1.08); }
+.mlg-btn:disabled {
+  cursor: default;
+  filter: none;
+  background: #8C5A44;
+  border-color: #8C5A44;
+}
+.mlg-btn-ghost {
+  width: auto;
+  min-width: 160px;
+  background: transparent;
+  color: var(--mlg-ink);
+  border-color: var(--mlg-line2);
+  font-weight: 500;
+}
+.mlg .mlg-btn:focus-visible,
+.mlg .mlg-q > summary:focus-visible {
+  outline: 2px solid var(--mlg-ac);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.mlg .mlg-btn:focus-visible { border-radius: var(--mlg-r); }
+/* ボタンを横切るゆっくりした光（文字盤の反射）。押せないあいだは出さない */
+.mlg-btn-main:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  width: 30%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .26), transparent);
+  animation: mlg-sheen 7s ease-in-out infinite;
+}
+@keyframes mlg-sheen { 0%, 62% { left: -40%; } 100% { left: 120%; } }
+
+/* ---- エラー（色だけに頼らず、印と文で） ---- */
+.mlg-err {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--mlg-line);
+  border-left: 3px solid var(--mlg-alert);
+  border-radius: var(--mlg-r);
+  background: var(--mlg-well);
+  color: var(--mlg-alert);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mlg-err svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- 「?」の説明 ----
+   Tab で 入力欄 → ボタン → 「?」の順に回るよう、ボタンの後ろに置いてある。
+   見た目は 1 つめのラベルの右端。開いた説明はボタンの下に出るので、入力欄を覆わない。 */
+.mlg-q > summary {
+  list-style: none;
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 50%;
+}
+.mlg-q > summary::-webkit-details-marker { display: none; }
+.mlg-q > summary > span {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--mlg-line2);
+  background: var(--mlg-panel);
+  color: var(--mlg-ink);
+  display: grid;
+  place-items: center;
+  font-family: var(--mlg-f-q);
+  font-size: 16px;
+  line-height: 1;
+}
+.mlg-q[open] > summary > span {
+  background: var(--mlg-ink);
+  color: var(--mlg-panel);
+  border-color: var(--mlg-ink);
+}
+.mlg-q-pop {
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--mlg-line2);
+  border-radius: var(--mlg-r);
+  background: var(--mlg-panel);
+  color: var(--mlg-ink);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+/* ---- 読み込み中／権限なし：まんなかに 1 枚 ---- */
+.mlg-solo {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+.mlg-solo .mlg-in { max-width: 420px; }
+.mlg-solo .mlg-name { margin: 0 0 10px; font-size: 40px; }
+.mlg-wait {
+  margin: 0;
+  font-size: 16px;
+  color: var(--mlg-sub);
+  letter-spacing: .06em;
+}
+.mlg-h {
+  margin: 14px 0 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  line-height: 1.5;
+  color: var(--mlg-ink);
+}
+.mlg-p {
+  margin: 10px 0 22px;
+  font-size: 16px;
+  line-height: 1.8;
+  color: var(--mlg-sub);
+}
+
+/* ---- 絵（ストップウォッチの文字盤と、体力測定の五角形） ---- */
+.mlg-a-l1 { stroke: var(--mlg-art-ac); fill: none; }
+.mlg-a-l2 { stroke: var(--mlg-art-ink); fill: none; }
+.mlg-a-f1 { fill: var(--mlg-art-ac); stroke: none; }
+.mlg-a-f2 { fill: var(--mlg-art-ink); stroke: none; }
+.mlg-a-num {
+  fill: var(--mlg-art-ink);
+  font-family: "Avenir Next Condensed", "Avenir Next", "Arial Narrow", sans-serif;
+  font-size: 17px;
+  font-style: italic;
+  font-weight: 600;
+}
+/* 針は 1 分で 1 周 */
+.mlg-a-hand {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: mlg-spin 60s linear infinite;
+}
+@keyframes mlg-spin { to { transform: rotate(360deg); } }
+
+/* ---- スマホ幅：絵を上の帯にして、入力を下へ ---- */
+@media (max-width: 760px) {
+  .mlg-split { display: block; padding: 0; }
+  .mlg-art { height: 212px; min-height: 0; border-radius: 0; }
+  .mlg-side { display: block; padding: 22px 24px 26px; }
+  .mlg-split .mlg-name { font-size: 40px; margin-top: 10px; }
+  .mlg-form { margin-top: 18px; }
+  .mlg-field { margin-bottom: 14px; }
+}
+/* 画面の高さが足りないとき（キーボードが出たとき等）は、絵を細くしてボタンを隠さない */
+@media (max-width: 760px) and (max-height: 620px) {
+  .mlg-art { height: 84px; }
+}
+
+/* ---- 動きを減らす設定の端末では、止める ---- */
+@media (prefers-reduced-motion: reduce) {
+  .mlg-a-hand,
+  .mlg-btn,
+  .mlg-btn::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

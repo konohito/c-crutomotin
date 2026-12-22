@@ -70,7 +70,7 @@ function MobileDemo() {
                 <div style={{ background: 'linear-gradient(150deg, var(--brand-500), var(--brand-600))', padding: '54px 20px 20px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <img src={horizontalWhite} alt="Cruto" style={{ height: 24 }} />
-                    <span className="t-display" style={{ fontSize: 12, color: '#fff', letterSpacing: '0.05em' }}>motion</span>
+                    <span className="t-display" style={{ fontSize: 12, color: '#fff', letterSpacing: '0.05em' }}>Motion</span>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--brand-100)', marginTop: 12 }}>本日の測定会</div>
                   <div style={{ fontSize: 17, fontWeight: 700, color: '#fff', marginTop: 2 }}>桜川市民体育館</div>

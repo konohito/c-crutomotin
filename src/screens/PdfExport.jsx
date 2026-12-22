@@ -342,7 +342,7 @@ function PdfPage({ p, state, count }) {
       {/* フッター */}
       <div style={{ marginTop: 12, borderTop: '1px solid var(--slate-900)', paddingTop: 3 }}>
         <div style={{ borderTop: '3px solid var(--brand-500)', paddingTop: 7, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className="t-display" style={{ fontSize: 12, letterSpacing: '0.05em', color: 'var(--slate-700)' }}>Cruto motion</span>
+          <span className="t-display" style={{ fontSize: 12, letterSpacing: '0.05em', color: 'var(--slate-700)' }}>Motion</span>
           <span style={{ fontSize: 10, color: 'var(--slate-500)' }}>介護予防・体力測定管理システム — Community Station</span>
           <span style={{ flex: 1 }} />
           <span className="t-num" style={{ fontSize: 11, color: 'var(--slate-500)' }}>発行 {p.issued} · {p.pageNo} / {count}</span>
