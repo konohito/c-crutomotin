@@ -3,6 +3,7 @@ import D from './data/engine.js'
 import { csvSplit, parseBirthYear } from './lib/helpers.js'
 import { dbEnabled } from './lib/db.js'
 import { createUserDoc, createUserWithNewId, saveUserFields, saveMeasurement, saveInbody, measKey } from './lib/realdata.js'
+import { failText } from './lib/errmsg.js'
 
 // 読み取り設定（プロトタイプの props 相当）
 export const CONF_THRESHOLD = 80  // 信頼度しきい値(%)
@@ -42,6 +43,7 @@ const initialState = {
   calY: D.jstNow().getFullYear(), calM: D.jstNow().getMonth() + 1,
   evOpen: false, evDate: '', evKind: 'meas', evTitle: '', evVenue: '', evMuni: 'sakuragawa', evTime: '',
   customMunis: [], evNewMuni: '', evNewRegion: '', evStaff: [],
+  eventsErr: false,   // 予定を読めなかった（0 件と見分ける）
   // 承認済み職員（測定者の選択肢）と、古いIDの対応表。どちらも Firestore から読む
   staffList: [], legacyExaminers: {},
   // 本番(実データ)ではダミーのサンプル予定は出さない
@@ -98,7 +100,9 @@ export function StoreProvider({ children, initial }) {
   const showToast = useCallback((msg) => {
     clearTimeout(timers.current.toast)
     setState(s => ({ ...s, toast: msg }))
-    timers.current.toast = setTimeout(() => setState(s => ({ ...s, toast: null })), 2800)
+    /* 失敗の知らせは理由が続くので長めに出す（2.8 秒では読み切れない） */
+    const bad = /失敗|ません|残っています/.test(String(msg || ''))
+    timers.current.toast = setTimeout(() => setState(s => ({ ...s, toast: null })), bad ? 7000 : 2800)
   }, [])
 
   const value = useMemo(() => ({ state, set, setState, showToast, timers }), [state, set, showToast])
@@ -356,7 +360,7 @@ export function readCsvFile({ file, state, set, showToast }) {
     showToast('「' + fname + '」を取り込んでいます…')
     // 取り込みは 1 件ずつ台帳へ保存する。途中で落ちても必ず画面に出す（黙って終わらせない）
     importCsvText({ text, fname, state, set, showToast })
-      .catch((e) => { console.error('CSV 取り込みに失敗:', e); showToast('取り込みに失敗しました: ' + ((e && e.message) || e)) })
+      .catch((e) => { console.error('CSV 取り込みに失敗:', e); showToast(failText('取り込みに失敗しました', e)) })
   }
   reader.readAsArrayBuffer(file)
 }

@@ -6,6 +6,7 @@ import { Card } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import IOSDevice from '../ui/IOSDevice.jsx'
 import { horizontalWhite } from '../ui/logos'
+import { errText } from '../lib/errmsg.js'
 
 // 本番(実データ)は実際の一括アップロード画面、公開デモは従来のモックアップを表示する。
 export default function Mobile() {
@@ -45,7 +46,7 @@ function MobileDemo() {
         <Card style={{ padding: '20px 22px' }}>
           <div className="t-h4">現場スタッフ用 撮影アプリ</div>
           <div style={{ fontSize: 13, color: 'var(--fg-2)', lineHeight: 1.8, marginTop: 8 }}>
-            測定会場で記録用紙を撮影すると、そのまま Cloud Storage へ送信され、読み取りキューに追加されます。会場での作業は撮影のみです。
+            測定会場で記録用紙を撮影して送信すると、自動で読み取りが始まります。会場での作業は撮影のみです。
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 18 }}>
             <Step n={1} title="会場を選ぶ" desc="測定会の予定から会場を選択します" />
@@ -57,7 +58,7 @@ function MobileDemo() {
           <div style={{ width: 36, height: 36, borderRadius: 8, background: 'var(--info-50)', color: 'var(--info-700)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
             <Icon name="info" size={18} />
           </div>
-          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.6 }}>右のデモは操作できます。「撮影を開始」→ シャッター → 「送信」の順にお試しください。</div>
+          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.6 }}>右の見本は操作できます。「撮影を開始」→ シャッター → 「送信」の順にお試しください。</div>
         </Card>
       </div>
 
@@ -261,21 +262,25 @@ function SheetUploader() {
     setBusy(true)
     const pend = items.filter(it => it.status === 'wait' || it.status === 'err')
     let no = items.filter(it => it.status === 'done').length
+    let failed = 0
     for (const it of pend) {
       no++
       setItems(prev => prev.map(x => x.id === it.id ? { ...x, status: 'up', err: '' } : x))
       try {
         await uploadSheetImage(it.file, { batchId, no })
         // 送った枚数を先に記録しておく(読み取りが失敗しても取りこぼしに気づけるように)
-        await bumpBatchUpload(batchId, 1).catch(() => {})
+        await bumpBatchUpload(batchId, 1).catch((e) => console.warn('bumpBatchUpload failed:', e && e.code))
         setItems(prev => prev.map(x => x.id === it.id ? { ...x, status: 'done' } : x))
       } catch (e) {
-        setItems(prev => prev.map(x => x.id === it.id ? { ...x, status: 'err', err: (e && e.message) || 'アップロードに失敗しました' } : x))
+        failed++
+        console.error('upload failed:', e && e.code)
+        setItems(prev => prev.map(x => x.id === it.id ? { ...x, status: 'err', err: errText(e, '送信できませんでした。電波の良い場所でもう一度お試しください') } : x))
       }
     }
     setBusy(false)
-    const failed = items.filter(it => it.status === 'err').length
-    showToast(failed ? '一部の送信に失敗しました。再送してください' : 'アップロードが完了しました')
+    /* 失敗の数はこの場で数える。以前は送信前の一覧（items）から数えていたため、
+       いま失敗したものが 0 件と数えられ、失敗しても「完了しました」と出ていた。 */
+    showToast(failed ? `${failed} 枚を送信できませんでした。もう一度「送信」を押してください` : '送信が完了しました')
   }
 
   const doneN = items.filter(it => it.status === 'done').length

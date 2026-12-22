@@ -9,6 +9,7 @@ import { useAuth } from '../ui/AuthGate.jsx'
 import { eraOf, jpDate } from '../lib/helpers.js'
 import { Modal, ModalHead, Select } from '../ui/kit.jsx'
 import { kclSideList } from '../ui/kclanswers.jsx'
+import { failText } from '../lib/errmsg.js'
 
 export const CARE_OPTS = [
   { v: '', l: '（自立・未設定）' }, { v: '要支援1', l: '要支援1' }, { v: '要支援2', l: '要支援2' },
@@ -49,7 +50,7 @@ export function EditUserModal() {
       await saveUserFields(u.id, f, districtChanged ? dChange : 'fix')
       showToast('基本情報を保存しました')
       set({ editUser: null, rev: state.rev + 1 })
-    } catch (e) { showToast('保存に失敗しました: ' + (e.message || '')) ; setBusy(false) }
+    } catch (e) { showToast(failText('保存に失敗しました', e)) ; setBusy(false) }
   }
   return (
     <Modal onClose={close} width={460}>
@@ -169,7 +170,7 @@ export function EditMeasModal() {
       await saveMeasurement(u.id, newY, valuesOf(), dateNorm, asNew ? undefined : em.key, { force, create: asNew })
       showToast(asNew ? `${dateNorm} の測定を追加しました（${eraOf(newY)}年度）` : `${eraOf(newY)}年度の測定値を保存しました`)
       set({ editMeas: null, rev: state.rev + 1 })
-    } catch (e) { showToast('保存に失敗しました: ' + (e.message || '')); setBusy(false) }
+    } catch (e) { showToast(failText('保存に失敗しました', e)); setBusy(false) }
   }
 
   // 何が消えるか（提出済みの年度に入っていないかを含む）
@@ -180,7 +181,7 @@ export function EditMeasModal() {
       await deleteMeasurement(u.id, orig.key, { by: (user && user.uid) || null, byName, reason: delReason.trim() || null })
       showToast(`${orig.date || orig.year + '年度'} の測定を削除しました`)
       set({ editMeas: null, rev: state.rev + 1 })
-    } catch (e) { showToast('削除に失敗しました: ' + (e.message || '')); setBusy(false) }
+    } catch (e) { showToast(failText('削除に失敗しました', e)); setBusy(false) }
   }
 
   return (
@@ -315,7 +316,7 @@ export function EditKclModal() {
       await saveKclAnswers(u.id, y, ans, dt)
       showToast(`${eraOf(y)}年度の問診回答を保存しました`)
       set({ editKcl: null, rev: state.rev + 1 })
-    } catch (e2) { showToast('保存に失敗しました: ' + (e2.message || '')); setBusy(false) }
+    } catch (e2) { showToast(failText('保存に失敗しました', e2)); setBusy(false) }
   }
   return (
     <Modal onClose={close} width={560}>

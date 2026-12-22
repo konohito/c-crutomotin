@@ -6,6 +6,7 @@ import { wardIdCode } from '../lib/helpers.js'
 import { findExisting } from '../lib/merge.js'
 import { CARE_OPTS } from './EditModals.jsx'
 import { Modal, ModalHead, Select } from '../ui/kit.jsx'
+import { failText } from '../lib/errmsg.js'
 
 const distinct = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'))
 
@@ -61,7 +62,7 @@ export default function RegisterModal() {
     try {
       await createUserWithNewId(u, code)
     } catch (e) {
-      set({ regError: '保存できませんでした: ' + ((e && e.message) || '') + '　通信を確認してもう一度お試しください' })
+      set({ regError: failText('保存できませんでした', e) })
       showToast('保存できませんでした。登録は完了していません')
       return
     }
@@ -85,7 +86,7 @@ export default function RegisterModal() {
 
   return (
     <Modal onClose={close} width="min(520px, 94vw)">
-      <ModalHead title="利用者の新規登録" sub={`参加者 ID は${wardLabel()}に応じて自動で採番されます`} onClose={close} />
+      <ModalHead title="利用者の新規登録" sub={`参加者 ID は${wardLabel()}に応じて自動で決まります`} onClose={close} />
       <div style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div className="form-duo" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
           <Field label="氏名（漢字）">
@@ -110,16 +111,16 @@ export default function RegisterModal() {
           <Field label="市町村">
             <Select value={mu.id} onChange={(e) => set({ regMuni: e.target.value, regWard: '' })} options={D.MUNIS.map(m => ({ v: m.id, l: m.name }))} style={{ height: 40, fontSize: 13.5 }} />
           </Field>
-          <Field label={wardLabel()} hint="(optional)">
+          <Field label={wardLabel()} hint="（任意）">
             <input className="field" list="reg-ward-list" value={state.regWard} onChange={(e) => set({ regWard: e.target.value })} placeholder="例: 上島" />
             <datalist id="reg-ward-list">{wards.map(w => <option key={w} value={w} />)}</datalist>
           </Field>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          <Field label="介護度" hint="(optional)">
+          <Field label="介護度" hint="（任意）">
             <Select value={state.regCare} onChange={(e) => set({ regCare: e.target.value })} options={CARE_OPTS} style={{ height: 40, fontSize: 13.5 }} />
           </Field>
-          <Field label="電話番号" hint="(optional)">
+          <Field label="電話番号" hint="（任意）">
             <input className="field t-num" value={state.regPhone} onChange={(e) => set({ regPhone: e.target.value })} placeholder="例: 096-237-0000" />
           </Field>
         </div>

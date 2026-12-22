@@ -5,10 +5,11 @@ import { dbEnabled, wardLabel, watchWalkins, updateWalkin, deleteWalkin, clearWa
 import { createUserWithNewId, saveMeasurement, measKey } from '../lib/realdata.js'
 import { wardIdCode, muniOfWard, batchDate } from '../lib/helpers.js'
 import { findExisting } from '../lib/merge.js'
-import { Card, Select } from '../ui/kit.jsx'
+import { Card, Select, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { KclAnswerChips, kclSideList, ansKind, ANS_STYLE } from '../ui/kclanswers.jsx'
 import { checkValues } from '../lib/validate.js'
+import { errText, failText } from '../lib/errmsg.js'
 
 /* 当日受付 取り込み — 台帳に登録の無い当日参加者の受付キュー。
    当日受付用の記録用紙・問診票(様式 R7-02W / R7-03W)をスキャンすると、通常の取り込みではなくここに届く。
@@ -53,6 +54,8 @@ export default function WalkIn() {
   const { state, set, showToast } = useStore()
   const [entries, setEntries] = useState(dbEnabled() ? [] : DEMO_ENTRIES)
   const [busy, setBusy] = useState('')
+  // 一覧を読めなかったとき（0 件と見分けるため）
+  const [loadErr, setLoadErr] = useState('')
   // 仮登録フォーム(開いているエントリ 1 件分)
   const [openId, setOpenId] = useState('')
   const [f, setF] = useState({ name: '', kana: '', sex: 'F', birth: '', ward: '' })
@@ -71,7 +74,8 @@ export default function WalkIn() {
   useEffect(() => {
     if (!dbEnabled()) return
     let unsub = () => {}
-    watchWalkins(setEntries).then(fn => { unsub = fn }).catch(() => {})
+    const fail = (e) => { console.error('watchWalkins failed:', e && e.code); setLoadErr(errText(e)) }
+    watchWalkins((list) => { setEntries(list); setLoadErr('') }, fail).then(fn => { unsub = fn }).catch(fail)
     return () => unsub()
   }, [])
 
@@ -177,7 +181,7 @@ export default function WalkIn() {
       setOpenId('')
       set(s2 => ({ rev: s2.rev + 1 }))
       showToast(`${u.name} さん（ID ${u.id}）として${e.kcl ? '問診回答' : '測定値'}を取り込みました`)
-    } catch (err) { showToast('取り込みに失敗しました: ' + (err.message || '')) }
+    } catch (err) { showToast(failText('取り込みに失敗しました', err)) }
     setBusy('')
   }
 
@@ -253,7 +257,7 @@ export default function WalkIn() {
       setOpenId('')
       set(s => ({ rev: s.rev + 1 }))
       showToast(`仮登録して測定値を取り込みました（ID ${u.id}）。結果用紙が出力できます`)
-    } catch (err) { showToast('仮登録に失敗しました: ' + (err.message || '')) }
+    } catch (err) { showToast(failText('仮登録に失敗しました', err)) }
     setBusy('')
   }
 
@@ -269,7 +273,7 @@ export default function WalkIn() {
       if (!dbEnabled()) setEntries(prev => prev.map(x => x.id === e.id ? { ...x, walkinStatus: 'registered' } : x))
       set(s => ({ rev: s.rev + 1 }))
       showToast('利用者台帳に登録しました')
-    } catch (err) { showToast('登録に失敗しました: ' + (err.message || '')) }
+    } catch (err) { showToast(failText('登録に失敗しました', err)) }
     setBusy('')
   }
 
@@ -280,7 +284,7 @@ export default function WalkIn() {
   const deleteEntry = async (e) => {
     const warn = e.walkinStatus === 'pending'
       ? 'この読み取りを削除しますか？\n（スキャン画像も削除され、元に戻せません）'
-      : 'このエントリを一覧から削除しますか？\n（仮登録した利用者と測定データは残ります）'
+      : 'この読み取りを一覧から削除しますか？\n（仮登録した利用者と測定データは残ります）'
     if (!window.confirm(warn)) return
     setBusy(e.id)
     try {
@@ -288,8 +292,8 @@ export default function WalkIn() {
       deleteSheetImage(e.storagePath).catch(() => {})
       if (!dbEnabled()) setEntries(prev => prev.filter(x => x.id !== e.id))
       if (openId === e.id) setOpenId('')
-      showToast('エントリを削除しました')
-    } catch (err) { showToast('削除に失敗しました: ' + (err.message || '')) }
+      showToast('一覧から削除しました')
+    } catch (err) { showToast(failText('削除に失敗しました', err)) }
     setBusy('')
   }
 
@@ -304,20 +308,28 @@ export default function WalkIn() {
         </div>
         <div style={{ flex: 1, minWidth: 220 }}>
           <div style={{ fontSize: 15, fontWeight: 600 }}>当日受付 取り込み</div>
-          <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 2 }}>
-            当日受付用の記録用紙・問診票（様式 R7-02W / R7-03W）のスキャン結果がここに届きます。仮登録 → 結果用紙出力 → 正式登録の順に進めます
-          </div>
+          <Help style={{ fontSize: 12.5, marginTop: 2 }} label="仮登録 → 結果用紙出力 → 正式登録の順に進めます">
+            当日受付用の記録用紙・問診票（様式 R7-02W / R7-03W）を送信すると、読み取った結果がここに届きます。
+          </Help>
         </div>
         <div style={{ fontSize: 13, color: 'var(--fg-2)' }}>受付待ち <b className="t-num" style={{ fontSize: 18 }}>{nPending}</b> 件</div>
       </Card>
 
       {!dbEnabled() && (
         <Card pad style={{ fontSize: 12.5, color: 'var(--fg-3)', lineHeight: 1.7 }}>
-          デモ環境のためサンプル 1 件を表示しています。本番では、様式 R7-02W / R7-03W をアップロードすると自動でここに振り分けられます。
+          見本を 1 件表示しています。実際には、様式 R7-02W / R7-03W を送信すると自動でここに届きます。
         </Card>
       )}
 
-      {list.length === 0 && (
+      {loadErr && (
+        <div role="alert" style={{ background: 'var(--danger-50)', border: '1px solid var(--danger-500)', borderRadius: 12, padding: 20, lineHeight: 1.8 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--danger-700)' }}>当日受付の一覧を読み込めませんでした</div>
+          <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>読み取りが 0 件なのではなく、<b>一覧を取得できていません</b>。{loadErr}</div>
+          <button className="btn btn-outline btn-sm" style={{ marginTop: 8 }} onClick={() => window.location.reload()}>読み込み直す</button>
+        </div>
+      )}
+
+      {!loadErr && list.length === 0 && (
         <Card pad style={{ textAlign: 'center', color: 'var(--fg-3)', fontSize: 13, padding: 40 }}>
           当日受付の読み取りはまだありません。用紙作成の「当日受付用 記録用紙」（R7-02W / R7-03W）を印刷し、記入後にアップロードしてください。
         </Card>
@@ -356,7 +368,7 @@ export default function WalkIn() {
               )}
               <span style={{ flex: 1 }} />
               <button className="btn btn-ghost" disabled={busy === e.id} onClick={() => deleteEntry(e)}
-                style={{ color: 'var(--danger-700, #b91c1c)' }} title="このエントリを削除">
+                style={{ color: 'var(--danger-700, #b91c1c)' }} title="この読み取りを削除">
                 削除
               </button>
             </div>
@@ -388,7 +400,7 @@ export default function WalkIn() {
                 <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 700 }}>読み取り内容の確認・修正</div>
                   <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
-                    原本画像と見比べて、読み取りが違うところをここで直してください。修正後の内容で登録されます（紐づけ・新規のどちらでも）
+                    用紙の画像と見比べて、違うところを直してください（直した内容で登録されます）
                   </div>
                   {e.kcl ? (
                     <div style={{ display: 'flex', flexDirection: 'column', marginTop: 8 }}>
@@ -465,7 +477,7 @@ export default function WalkIn() {
                     <div style={{ background: 'var(--brand-50)', border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
                       <div style={{ fontSize: 12.5, fontWeight: 700 }}>同じ人の別の用紙ではありませんか？</div>
                       <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
-                        1 人の用紙は最大 3 枚（記録用紙・問診票おもて/うら）届きます。下のボタンで紐づければ氏名を打ち直す必要がなく、別人としての二重登録を防げます
+                        1 人の用紙は最大 3 枚届きます。同じ方なら下のボタンで結びつけてください（二重登録を防げます）
                       </div>
                       {cands.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>

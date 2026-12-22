@@ -7,6 +7,7 @@ import { certificateList, certificateOf, waDate } from '../lib/certificate.js'
 import { eraOf } from '../lib/helpers.js'
 import { Overline, CheckRow, Select } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
+import { failText } from '../lib/errmsg.js'
 
 /* 卒業証書 — 短期集中予防サービス（C型）を修了された方へお渡しする 1 枚。
 
@@ -119,7 +120,16 @@ export default function Certificate() {
   const [cfgOpen, setCfgOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => { if (dbEnabled()) loadCertConfig().then(setCfg).catch(() => {}) }, [])
+  /* 発行者の設定を読めなかったとき。
+     以前は失敗を捨てて空のままにしていた。空の欄を見て入れ直し「保存する」を押すと、
+     登録済みの発行者を上書きしてしまう。読めなかったことを出し、読めるまで保存させない。 */
+  const [cfgErr, setCfgErr] = useState(false)
+  const loadCfg = () => {
+    if (!dbEnabled()) return
+    setCfgErr(false)
+    loadCertConfig().then(setCfg).catch((e) => { console.error('loadCertConfig failed:', e && e.code); setCfgErr(true) })
+  }
+  useEffect(() => { loadCfg() }, [])
 
   const year = state.certYear || 'all'
   const all = useMemo(() => ctypeRows(D.users), [state.rev])
@@ -145,7 +155,7 @@ export default function Certificate() {
       await saveCertConfig({ corpName: cfg.corpName, officeName: cfg.officeName, issuers, issuerTitle: null, issuerName: null })
       showToast('発行者の情報を保存しました')
     }
-    catch (e) { showToast('保存に失敗しました: ' + (e.message || '')) }
+    catch (e) { showToast(failText('保存に失敗しました', e)) }
     setSaving(false)
   }
 
@@ -214,6 +224,12 @@ export default function Certificate() {
         </div>
 
         <div>
+          {cfgErr && (
+            <div role="alert" style={{ fontSize: 12, color: 'var(--danger-700)', background: 'var(--danger-50)', borderRadius: 8, padding: '8px 12px', marginBottom: 8, lineHeight: 1.7 }}>
+              発行者の設定を読み込めませんでした（未設定ではありません）。
+              <button className="btn btn-sm" style={{ marginLeft: 8 }} onClick={loadCfg}>やり直す</button>
+            </div>
+          )}
           <button className="btn btn-sm" style={{ width: '100%' }} onClick={() => setCfgOpen(!cfgOpen)}>
             発行者（法人名・事業所名）を{cfgOpen ? '閉じる' : '設定する'}
           </button>
@@ -228,9 +244,9 @@ export default function Certificate() {
                 <Field label="肩書" value={(issuer && issuer.title) || ''} onChange={(v) => updIssuer('title', v)} placeholder="例: 管理者" />
                 <div style={{ height: 8 }} />
                 <Field label="氏名" value={(issuer && issuer.name) || ''} onChange={(v) => updIssuer('name', v)} placeholder="例: 熊本 太郎" />
-                <button className="btn btn-sm" style={{ marginTop: 8, width: '100%' }} onClick={addIssuer}>＋ 発行者をもう一人ふやす</button>
+                <button className="btn btn-sm" style={{ marginTop: 8, width: '100%' }} onClick={addIssuer}><Icon name="plus" size={13} strokeWidth={2} /> 発行者をもう一人ふやす</button>
               </div>
-              <button className="btn btn-primary btn-sm" disabled={saving || !dbEnabled()} onClick={saveCfg}>{saving ? '保存中…' : '保存する'}</button>
+              <button className="btn btn-primary btn-sm" disabled={saving || !dbEnabled() || cfgErr} onClick={saveCfg}>{saving ? '保存中…' : '保存する'}</button>
               <div style={{ fontSize: 11, color: 'var(--fg-3)', lineHeight: 1.6 }}>
                 複数の方を登録しておくと、印刷のたびに上の「発行者」で選べます。空欄の項目は証書に出ません
               </div>

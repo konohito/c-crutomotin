@@ -4,7 +4,7 @@ import { deltaOf, eraOf, fmtD, colsPlus, itemAvg, autoLines, betterNote, frailty
 import { kclScore, KCL_DOMAINS, KCL_CRITERIA_NOTE } from '../data/kihon.js'
 import { wardLabel, dbEnabled } from '../lib/db.js'
 import { useChartWidth, ChartDots, YearFmtSwitch, yearLabel, AxisFrame } from '../ui/chart.jsx'
-import { Card, Select, Segmented } from '../ui/kit.jsx'
+import { Card, Select, Segmented, Help } from '../ui/kit.jsx'
 
 /* 「いつから」の選択肢。年度を決め打ちすると毎年ずれるので、年度一覧から作る。
    全期間・直近4年度・直近3年度・直近2年度。 */
@@ -105,8 +105,8 @@ export default function Analytics() {
   const unitLabel = state.anaUnit === 'region' ? '圏域' : state.anaUnit === 'ward' ? wardLabel() : '市町村'
 
   const cohortNote = state.exCohort === 'cohort'
-    ? '【同一集団で比較中】' + eraOf(state.exFrom) + '〜' + eraOf(D.CUR) + '年度のすべての年度に「' + exCol.label + '」の記録がある ' + cohortN + ' 名だけで平均した推移です。同じ方々の変化を純粋に追跡できます。ただし継続して参加できている比較的元気な方に偏りやすい点にご注意ください。' + (state.exAge !== 'all' ? '（年代は' + eraOf(D.CUR) + '年度時点の年齢で区分）' : '')
-    : '【全参加者で比較中】各年度に測定したすべての方の平均です。年度ごとに参加メンバーが入れ替わる（新規参加・欠席・転出など）ため、集団の構成変化の影響を含みます。同じ方々だけの純粋な変化を見たい場合は「同一集団」に切り替えてください。' + (state.exAge !== 'all' ? '（年代は' + eraOf(D.CUR) + '年度時点の年齢で区分）' : '')
+    ? eraOf(state.exFrom) + '〜' + eraOf(D.CUR) + '年度のすべての年度に「' + exCol.label + '」の記録がある ' + cohortN + ' 名だけで平均した推移です。同じ方々の変化を純粋に追跡できます。ただし継続して参加できている比較的元気な方に偏りやすい点にご注意ください。' + (state.exAge !== 'all' ? '（年代は' + eraOf(D.CUR) + '年度時点の年齢で区分）' : '')
+    : '各年度に測定したすべての方の平均です。年度ごとに参加メンバーが入れ替わる（新規参加・欠席・転出など）ため、集団の構成変化の影響を含みます。同じ方々だけの純粋な変化を見たい場合は「同一集団」に切り替えてください。' + (state.exAge !== 'all' ? '（年代は' + eraOf(D.CUR) + '年度時点の年齢で区分）' : '')
 
   // 線末尾の値ラベルは系列が収束すると重なるため、最低 13px 間隔になるよう上下にずらす
   const endLabels = exAuto.lines
@@ -188,9 +188,10 @@ export default function Analytics() {
             ))}
           </svg>
         </div>
-        <div style={{ marginTop: 10, padding: '10px 14px', borderRadius: 8, background: 'var(--slate-25)', border: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--fg-2)', lineHeight: 1.7 }}>
+        <Help style={{ marginTop: 10, color: 'var(--fg-2)' }}
+          label={state.exCohort === 'cohort' ? `同一集団で比較中（${cohortN} 名）` : '全参加者で比較中'}>
           {cohortNote}
-        </div>
+        </Help>
       </Card>
 
       {/* 地域比較（実測値の平均） */}
@@ -258,10 +259,10 @@ export default function Analytics() {
           ))}
         </div>
 
-        <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 8, background: 'var(--slate-25)', border: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--fg-2)', lineHeight: 1.7 }}>
-          <b>判定基準（5 項目）</b>: {FRAIL_ITEMS.map(it => it.label + '（' + it.desc + '）').join(' / ')}。
-          3 項目以上該当 = フレイル相当、1〜2 項目 = プレフレイル相当。測定値のみによる簡易判定であり、問診（疲労感・活動量）を含む正式なフレイル診断ではありません。個人結果票にも本人向けに掲載されます。
-        </div>
+        <Help style={{ marginTop: 14, color: 'var(--fg-2)' }} label="3 項目以上該当 = フレイル相当、1〜2 項目 = プレフレイル相当（測定値のみによる簡易判定）">
+          <b>判定基準（5 項目）</b>: {FRAIL_ITEMS.map(it => it.label + '（' + it.desc + '）').join(' / ')}。<br />
+          問診（疲労感・活動量）を含む正式なフレイル診断ではありません。個人結果票にも本人向けに掲載されます。
+        </Help>
       </Card>
 
       {/* 基本チェックリスト 事業対象者（報告用） */}

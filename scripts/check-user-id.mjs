@@ -150,7 +150,7 @@ console.log('== 見本（台帳に繋がない）では従来どおりの番号 
 }
 
 console.log('== 画面が「先に番号を決めて、あとで保存」に戻っていない ==')
-const strip = (s) => s.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+const strip = (s) => s.replace(/\{\s*\/\*(?:(?!\*\/)[\s\S])*\*\/\s*\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 for (const p of ['src/modals/RegisterModal.jsx', 'src/screens/WalkIn.jsx', 'src/store.jsx']) {
   const code = strip(readFileSync(join(root, p), 'utf8'))
   ok(!/newUserId\(/.test(code), `${p}: 画面側で番号を決めていない`)

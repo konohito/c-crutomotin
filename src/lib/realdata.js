@@ -6,6 +6,7 @@ import D, { axesOf, setUsers, replaceMunis, setYears } from '../data/engine.js'
 import { dbEnabled, getFs } from './db.js'
 import { assertSavable, assertSmiSavable } from './validate.js'
 import { createUserWithFreshId } from './userId.js'
+import { errText } from './errmsg.js'
 
 export const realDataEnabled = () => dbEnabled()
 
@@ -199,6 +200,26 @@ export async function saveUserFields(id, patch, districtChange = 'fix') {
       }]
     }
   }
+  /* 先に台帳へ保存し、保存できてから画面の名簿を直す。
+     以前は先に名簿を書き換えていたため、保存に失敗しても画面には直した内容が出ていた
+     （「保存に失敗しました」と出ているのに直って見え、読み込み直すと元に戻る）。 */
+  let newBirth = u ? u.birth : null
+  if (patch.birthDate !== undefined) {
+    const y = parseInt(String(patch.birthDate).slice(0, 4), 10)
+    if (y) newBirth = y
+  }
+  if (dbEnabled()) {
+    const { fs, db } = await getFs()
+    const doc = {}
+    for (const k of ['name', 'kana', 'sex', 'birthDate', 'careLevel', 'phone']) {
+      if (patch[k] !== undefined) doc[k] = patch[k]
+    }
+    if (patch.muniName !== undefined) { doc.muniName = patch.muniName; doc.muni = patch.muniName }
+    if (patch.venueName !== undefined) doc.ward = patch.venueName
+    if (newBirth != null) doc.birth = newBirth
+    if (history) doc.districtHistory = history
+    await fs.setDoc(fs.doc(db, 'users', id), doc, { merge: true })
+  }
   if (u) {
     Object.assign(u, patch)
     if (patch.sex) u.sexLabel = patch.sex === 'M' ? '男' : '女'
@@ -209,18 +230,6 @@ export async function saveUserFields(id, patch, districtChange = 'fix') {
     // 市町村は名前で登録・編集する（新しい市町村名を打てば自動で選択肢に増える）。
     if (patch.muniName !== undefined) u.muni = patch.muniName
     if (history) u.districtHistory = history
-  }
-  if (dbEnabled()) {
-    const { fs, db } = await getFs()
-    const doc = {}
-    for (const k of ['name', 'kana', 'sex', 'birthDate', 'careLevel', 'phone']) {
-      if (patch[k] !== undefined) doc[k] = patch[k]
-    }
-    if (patch.muniName !== undefined) { doc.muniName = patch.muniName; doc.muni = patch.muniName }
-    if (patch.venueName !== undefined) doc.ward = patch.venueName
-    if (u && u.birth != null) doc.birth = u.birth
-    if (history) doc.districtHistory = history
-    await fs.setDoc(fs.doc(db, 'users', id), doc, { merge: true })
   }
 }
 
@@ -288,27 +297,7 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
   }
   // 評価日を変えたら、ドキュメント ID も新しい日付のものに移す（ID と評価日を食い違わせない）
   const newKey = measKey(id, d !== undefined ? d : (target && target.date), year)
-  if (u) {
-    const rec = target || { values: {}, axes: null, total: 0, date: null, review: false, year: Number(year), key: newKey, source: '' }
-    rec.values = s.values; rec.axes = s.axes; rec.total = s.total
-    if (d !== undefined) rec.date = d
-    if (!rec.date) rec.date = null
-    rec.year = Number(year); rec.key = newKey
-    u.series = u.series || []
-    if (!target) u.series.push(rec)
-    u.series.sort((a, b) => (sortKeyOf(a) < sortKeyOf(b) ? -1 : sortKeyOf(a) > sortKeyOf(b) ? 1 : 0))
-    /* 年度の代表（その年度の最新）を全年度ぶん取り直す。
-       評価日を変えると年度も変わるため、元の年度の代表が古い記録を指したままにならないようにする。 */
-    u.meas = {}
-    for (const r of u.series) {
-      const cur = u.meas[r.year]
-      if (!cur || sortKeyOf(r) >= sortKeyOf(cur)) u.meas[r.year] = r
-    }
-    const ys = Object.keys(u.meas).map(Number)
-    if (ys.length) u.joined = Math.min(...ys)
-    // 評価日は測定ドキュメント共通のため、同年の問診カードの表示日も揃える
-    if (d !== undefined && u.kcl && u.kcl[year]) u.kcl[year].date = d
-  }
+  /* 先に台帳へ保存し、保存できてから画面の名簿に入れる（失敗したのに画面にだけ出る、を防ぐ）。 */
   if (dbEnabled()) {
     const { fs, db } = await getFs()
     const doc = { userId: id, year: Number(year), values: s.values }
@@ -340,6 +329,27 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
       await fs.setDoc(fs.doc(db, 'users', id), { measKeys: fs.arrayUnion(newKey) }, { merge: true })
     } catch (e) { console.warn('measKeys index update failed:', e && e.message) }
   }
+  if (u) {
+    const rec = target || { values: {}, axes: null, total: 0, date: null, review: false, year: Number(year), key: newKey, source: '' }
+    rec.values = s.values; rec.axes = s.axes; rec.total = s.total
+    if (d !== undefined) rec.date = d
+    if (!rec.date) rec.date = null
+    rec.year = Number(year); rec.key = newKey
+    u.series = u.series || []
+    if (!target) u.series.push(rec)
+    u.series.sort((a, b) => (sortKeyOf(a) < sortKeyOf(b) ? -1 : sortKeyOf(a) > sortKeyOf(b) ? 1 : 0))
+    /* 年度の代表（その年度の最新）を全年度ぶん取り直す。
+       評価日を変えると年度も変わるため、元の年度の代表が古い記録を指したままにならないようにする。 */
+    u.meas = {}
+    for (const r of u.series) {
+      const cur = u.meas[r.year]
+      if (!cur || sortKeyOf(r) >= sortKeyOf(cur)) u.meas[r.year] = r
+    }
+    const ys = Object.keys(u.meas).map(Number)
+    if (ys.length) u.joined = Math.min(...ys)
+    // 評価日は測定ドキュメント共通のため、同年の問診カードの表示日も揃える
+    if (d !== undefined && u.kcl && u.kcl[year]) u.kcl[year].date = d
+  }
   return s
 }
 
@@ -359,13 +369,7 @@ export async function saveKclAnswers(id, year, answers, date) {
   Object.entries(answers || {}).forEach(([k, v]) => { if (v === 'yes' || v === 'no') clean[k] = v })
   const d = date === undefined ? undefined : (normDate(date) || null)
   const u = D.users.find(x => x.id === id)
-  if (u) {
-    u.kcl = u.kcl || {}
-    const prevDate = (u.kcl[year] || {}).date || null
-    u.kcl[year] = { raw: clean, date: d !== undefined ? d : prevDate }
-    // 評価日は測定ドキュメント共通のため、同年の測定側の表示日も揃える
-    if (d !== undefined && u.meas[year]) u.meas[year].date = d
-  }
+  // 先に台帳へ保存し、保存できてから画面の名簿を直す
   if (dbEnabled()) {
     const { fs, db } = await getFs()
     // 問診票はその年度の測定と同じドキュメントに入れる（同年度に複数あるときは最新＝代表）
@@ -376,6 +380,13 @@ export async function saveKclAnswers(id, year, answers, date) {
     if (d !== undefined) base.date = d
     await fs.setDoc(ref, base, { merge: true })
     await fs.updateDoc(ref, { kclAnswers: clean })
+  }
+  if (u) {
+    u.kcl = u.kcl || {}
+    const prevDate = (u.kcl[year] || {}).date || null
+    u.kcl[year] = { raw: clean, date: d !== undefined ? d : prevDate }
+    // 評価日は測定ドキュメント共通のため、同年の測定側の表示日も揃える
+    if (d !== undefined && u.meas[year]) u.meas[year].date = d
   }
   return clean
 }
@@ -465,6 +476,6 @@ export async function loadRealData() {
        「データが消えた」ように見えるうえ、その上から登録・編集ができてしまう。
        失敗は失敗として画面に出し、やり直せるようにする。 */
     console.error('loadRealData failed:', e)
-    return { loaded: false, error: (e && e.message) || String(e) }
+    return { loaded: false, error: errText(e) }
   }
 }

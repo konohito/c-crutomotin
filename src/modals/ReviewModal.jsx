@@ -95,7 +95,7 @@ export default function ReviewModal() {
                 </div>
               </div>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 12, lineHeight: 1.6 }}>波線 = 信頼度が低い読み取り箇所。原本画像は Cloud Storage に保存されています。</div>
+            <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 12, lineHeight: 1.6 }}>波線 = 読み取りに自信がない箇所です。</div>
           </div>
 
           {/* 修正フォーム */}

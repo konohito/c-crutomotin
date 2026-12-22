@@ -5,10 +5,11 @@ import { fmtD, batchDate } from '../lib/helpers.js'
 import { ocrEnabled, recognizeSheet, matchUser } from '../lib/ocr.js'
 import { dbEnabled, watchBatches, watchRecognitions, commitRecognition, commitKclRecognition, rejectRecognition, sheetImageUrl, deleteSheetImage, markBatchDone, sweepFinishedBatches, batchAllDone } from '../lib/db.js'
 import { saveMeasurement, measKey } from '../lib/realdata.js'
-import { Card, Pill, Modal, ModalHead, Select, ConfirmModal } from '../ui/kit.jsx'
+import { Card, Pill, Modal, ModalHead, Select, ConfirmModal, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { kclSideList, ansKind, ANS_STYLE, kclStats, kclAutoOk } from '../ui/kclanswers.jsx'
 import { checkValues } from '../lib/validate.js'
+import { errText, failText } from '../lib/errmsg.js'
 
 
 const GRID = '42px 168px repeat(8, 1fr) 92px 128px'
@@ -36,7 +37,7 @@ function LiveOcrCard() {
     if (!file) return
     setBusy(true); setError(''); setResult(null)
     try { setResult(await recognizeSheet(file)) }
-    catch (err) { setError(err.message || '認識に失敗しました') }
+    catch (err) { setError(failText('読み取れませんでした', err)) }
     finally { setBusy(false); if (inputRef.current) inputRef.current.value = '' }
   }
 
@@ -47,8 +48,8 @@ function LiveOcrCard() {
           <Icon name="camera" size={18} />
         </div>
         <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>実データで読み取り（Document AI）</div>
-          <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 1 }}>記録用紙の写真を 1 枚選ぶと、実際のバックエンドで認識します</div>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>1 枚だけ読み取りを試す</div>
+          <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 1 }}>記録用紙の写真を 1 枚選ぶと、その場で読み取り結果を表示します（登録はされません）</div>
         </div>
         <input ref={inputRef} type="file" accept="image/*" capture="environment" onChange={onPick} style={{ display: 'none' }} />
         <button className="btn btn-primary" disabled={busy} onClick={() => inputRef.current && inputRef.current.click()}>
@@ -159,7 +160,7 @@ function RecReviewModal({ rec, batchId, onClose, onDone }) {
       showToast(`${sel.name} さんを本登録しました`)
       onDone()
       onClose()
-    } catch (e) { showToast('本登録に失敗しました: ' + (e.message || '')); setBusy(false) }
+    } catch (e) { showToast(failText('本登録に失敗しました', e)); setBusy(false) }
   }
 
   return (
@@ -291,8 +292,8 @@ function ProdImport() {
       const open = list.filter(b => !b.finishedAt)
       setDateKey(prev => prev || (open[0] ? batchDate(open[0].id) : ''))
       if (!sweptRef.current) { sweptRef.current = true; sweepFinishedBatches(list).catch(() => {}) }
-    }).then(fn => { unsub = fn })
-      .catch((e) => { setBatches([]); setBatchesLoaded(true); setBatchesErr((e && e.message) || '読み込みに失敗しました') })
+    }, (e) => { setBatchesLoaded(true); setBatchesErr(errText(e)) }).then(fn => { unsub = fn })
+      .catch((e) => { setBatches([]); setBatchesLoaded(true); console.error('watchBatches failed:', e && e.code); setBatchesErr(errText(e)) })
     return () => unsub()
   }, [])
 
@@ -313,7 +314,9 @@ function ProdImport() {
       watchRecognitions(bid, (list) => {
         rows[bid] = list.map(r => ({ ...r, batchId: r.batchId || bid }))
         flush()
-      }).then(fn => { if (alive) unsubs.push(fn); else fn() }).catch(() => {})
+      }, (e) => { if (alive) setBatchesErr(errText(e)) })
+        .then(fn => { if (alive) unsubs.push(fn); else fn() })
+        .catch((e) => { console.error('watchRecognitions failed:', e && e.code); if (alive) setBatchesErr(errText(e)) })
     }
     return () => { alive = false; unsubs.forEach(fn => fn()) }
   }, [groupKey])
@@ -369,7 +372,7 @@ function ProdImport() {
       setAssign(null); setAssignU(null)
       set(s2 => ({ rev: s2.rev + 1 }))
       showToast(`${assignU.name} さんの問診回答を本登録しました`)
-    } catch (err) { showToast('登録に失敗しました: ' + (err.message || '')) }
+    } catch (err) { showToast(failText('登録に失敗しました', err)) }
   }
   const doAssign = async (rec, u) => {
     try {
@@ -377,7 +380,7 @@ function ProdImport() {
       setAssign(null); setAssignQ('')
       set(s2 => ({ rev: s2.rev + 1 }))
       showToast(`${u.name} さんの問診回答を本登録しました`)
-    } catch (err) { showToast('登録に失敗しました: ' + (err.message || '')) }
+    } catch (err) { showToast(failText('登録に失敗しました', err)) }
   }
 
   // 全件が本登録/却下になったらバッチを処理完了にし、プルダウンから消す
@@ -404,7 +407,7 @@ function ProdImport() {
       deleteSheetImage(rejTarget.storagePath).catch(() => {})
       showToast('読み取りを却下しました')
       setRejTarget(null)
-    } catch (e) { showToast('却下に失敗しました: ' + (e.message || '')) }
+    } catch (e) { showToast(failText('却下に失敗しました', e)) }
     setRejBusy(false)
   }
 
@@ -444,11 +447,11 @@ function ProdImport() {
     setBulkBusy(true)
     let ok = 0, ng = 0
     for (const x of ready) {
-      try { await commitOne(x); ok++ } catch { ng++ }
+      try { await commitOne(x); ok++ } catch (e) { ng++; console.error('一括本登録で 1 件失敗:', e && (e.code || e.message)) }
     }
     setBulkBusy(false)
     set(s => ({ rev: s.rev + 1 }))
-    showToast(`${ok} 件を本登録しました${ng ? `（失敗 ${ng} 件）` : ''}`)
+    showToast(ng ? `${ok} 件を本登録しました。${ng} 件は登録できませんでした（一覧に残っています。1 件ずつ開いて確認してください）` : `${ok} 件を本登録しました`)
   }
 
   // 一括却下: 本登録していない行(要確認・エラー含む)をまとめて却下する
@@ -463,11 +466,11 @@ function ProdImport() {
         await rejectRecognition({ batchId: rec.batchId, recognitionId: rec.id })
         deleteSheetImage(rec.storagePath).catch(() => {})
         ok++
-      } catch { ng++ }
+      } catch (e) { ng++; console.error('一括却下で 1 件失敗:', e && e.code) }
     }
     setBulkRejBusy(false)
     setBulkRejOpen(false)
-    showToast(`${ok} 件を却下しました${ng ? `（失敗 ${ng} 件）` : ''}`)
+    showToast(ng ? `${ok} 件を却下しました。${ng} 件は却下できませんでした（一覧に残っています）` : `${ok} 件を却下しました`)
   }
 
   return (
@@ -478,7 +481,7 @@ function ProdImport() {
           <Icon name="imp" size={22} />
         </div>
         <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>読み取りキュー</div>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>読み取り待ちの一覧</div>
           <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 2 }}>
             スマホの「用紙アップロード」から送信すると、自動読み取りの結果がここに届きます
             {nWalkIn > 0 && <span style={{ color: 'var(--brand-600)', fontWeight: 600 }}>　·　当日受付用紙 {nWalkIn} 件は「当日受付 取り込み」に振り分けました</span>}
@@ -531,11 +534,11 @@ function ProdImport() {
       {/* 読み込み失敗（0 件と見分けがつくように分けて出す） */}
       {batchesErr && (
         <div style={{ background: 'var(--danger-50)', border: '1px solid var(--danger-500)', borderRadius: 12, padding: '20px', lineHeight: 1.8 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--danger-700)' }}>読み取りキューを読み込めませんでした</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--danger-700)' }}>読み取り待ちの一覧を読み込めませんでした</div>
           <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>
-            取り込みが 0 件なのではなく、<b>一覧を取得できていません</b>。通信を確認してページを再読み込みしてください。
+            取り込みが 0 件なのではなく、<b>一覧を取得できていません</b>。{batchesErr}
           </div>
-          <div className="t-num" style={{ fontSize: 11, color: 'var(--fg-4)', marginTop: 4 }}>{batchesErr}</div>
+          <button className="btn btn-outline btn-sm" style={{ marginTop: 8 }} onClick={() => window.location.reload()}>読み込み直す</button>
         </div>
       )}
 
@@ -705,13 +708,13 @@ function ProdImport() {
                     {/* ビジョン AI が呼べなかったときはその理由を表示(権限・API 無効などの切り分け) */}
                     {dbg.visionError && (
                     <div style={{ marginTop: 4, color: 'var(--danger-700)' }}>
-                      ビジョンAI エラー: {dbg.visionError}
+                      画像の読み取りエラー: {dbg.visionError}
                     </div>
                     )}
                     {/* ビジョン AI の読み取り統合の内訳(一致=幾何ロジックと同じ読み / 補完=AIだけが読めた / 衝突=正反対で要確認へ) */}
                     {dbg.vision && (
                     <div style={{ marginTop: 4 }}>
-                      ビジョンAI: {dbg.visionModel || '—'}
+                      画像の読み取り: {dbg.visionModel || '—'}
                       {dbg.vision.agree != null && <>　·　一致 <span className="t-num">{dbg.vision.agree}</span></>}
                       {dbg.vision.filled != null && <>　·　補完 <span className="t-num">{dbg.vision.filled}</span></>}
                       {dbg.vision.conflicts != null && <>　·　衝突 <span className="t-num">{dbg.vision.conflicts}</span></>}
@@ -795,10 +798,10 @@ function ProdImport() {
               })}
               {/* 公式 No.12(BMI)が一覧に無い理由の説明。「設問が抜けている」という問い合わせ対策 */}
               {assign.kcl && assign.kcl.side !== 'back' && (
-                <div style={{ fontSize: 11.5, color: 'var(--fg-4)', padding: '7px 2px 0' }}>
-                  番号は用紙の印刷どおりです。基本チェックリスト公式 No.12「BMIが18.5未満ですか」は
-                  本人が回答する設問ではないため用紙・この一覧にはなく、当日の身長・体重の測定値から自動で採点されます（25点満点には含まれます）。
-                </div>
+                <Help style={{ fontSize: 11.5, padding: '7px 2px 0' }} label="番号は用紙の印刷どおりです（No.12 は一覧にありません）">
+                  基本チェックリスト公式 No.12「BMIが18.5未満ですか」は本人が回答する設問ではないため、用紙にもこの一覧にもありません。
+                  当日の身長・体重の測定値から自動で採点されます（25点満点には含まれます）。
+                </Help>
               )}
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -919,7 +922,7 @@ function DemoImport() {
           </svg>
           <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--fg-2)' }}>受信済みの記録用紙 <span className="t-num">{N}</span> 枚が読み取りを待っています</div>
           <div style={{ fontSize: 12.5, color: 'var(--fg-3)', textAlign: 'center', maxWidth: 480, lineHeight: 1.7 }}>
-            「読み取りを開始」を押すと、Cloud Vision による手書き数値の認識が一括で実行されます。信頼度の低い読み取り結果は自動登録されず、確認の一覧に振り分けられます。
+            「読み取りを開始」を押すと、手書きの数値をまとめて読み取ります。読み取りに自信がないものは自動では登録されず、確認の一覧に回ります。
           </div>
         </div>
       )}

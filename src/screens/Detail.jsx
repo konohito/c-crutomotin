@@ -10,6 +10,7 @@ import { useAuth } from '../ui/AuthGate.jsx'
 import { useChartWidth, ChartDots, YearFmtSwitch, yearLabel, AxisFrame } from '../ui/chart.jsx'
 import { Card, Select } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
+import { failText } from '../lib/errmsg.js'
 
 function LegendSwatch({ kind, color, label }) {
   return (
@@ -114,7 +115,7 @@ export default function Detail() {
     const t = state.memoDraft.trim()
     if (!t || memoBusy) return
     // 投稿者名と日付は本番ではログイン職員・実際の今日を使う
-    const byName = authOn ? ((staffProfile && staffProfile.name) || '職員') : '相馬'
+    const byName = authOn ? ((staffProfile && staffProfile.name) || '職員') : '職員'
     const today = authOn ? new Date().toLocaleDateString('sv-SE').replace(/-/g, '/') : D.TODAY
     setMemoBusy(true)
     try {
@@ -124,7 +125,7 @@ export default function Detail() {
       showToast('気づきを登録しました')
     } catch (e) {
       // 入力は消さない（打ち直しにならないように）
-      showToast('気づきを保存できませんでした: ' + ((e && e.message) || ''))
+      showToast(failText('気づきを保存できませんでした', e))
     }
     setMemoBusy(false)
   }
@@ -547,7 +548,7 @@ function DeleteUserPanel({ u }) {
   const openPanel = async () => {
     setOpen(true); setPlan(null)
     try { setPlan(await planUserDeletion(u.id)) }
-    catch (e) { showToast('確認に失敗しました: ' + (e.message || '')) }
+    catch (e) { showToast(failText('確認に失敗しました', e)) }
   }
   const run = async () => {
     setBusy(true)
@@ -555,7 +556,7 @@ function DeleteUserPanel({ u }) {
       const r = await deleteUser(u.id, { by: (user && user.uid) || null, byName, reason: reason.trim() || null })
       showToast(`${u.name} さんを削除しました（測定 ${r.measurementCount} 件も一緒に削除）`)
       set({ screen: 'ros', rev: Date.now() })
-    } catch (e) { showToast('削除に失敗しました: ' + (e.message || '')); setBusy(false) }
+    } catch (e) { showToast(failText('削除に失敗しました', e)); setBusy(false) }
   }
   const nameOk = typed.replace(/[\s　]/g, '') === String(u.name || '').replace(/[\s　]/g, '')
 

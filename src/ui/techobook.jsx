@@ -3,6 +3,8 @@ import D from '../data/engine.js'
 import { kclScore } from '../data/kihon.js'
 import { INTERESTS, MOODS, todayStr } from '../lib/techo.js'
 import { Overline } from './kit.jsx'
+import { Icon } from './icons.jsx'
+import { failText } from '../lib/errmsg.js'
 
 /* 電子手帳の中身(画面表示)。職員の「手帳一覧」と利用者ポータルの両方から使う共有ビュー。
    - 私の目標・興味関心(編集可)
@@ -53,6 +55,10 @@ export default function TechoBook({ u, techo, onSaveProfile, onAddLog, onDeleteL
   const blank = { date: todayStr(), bpH: '', bpL: '', weight: '', sleep: '', meal: '', water: '', mood: '', steps: '', place: '', memo: '' }
   const [f, setF] = useState(blank)
   const [adding, setAdding] = useState(false)
+  /* 保存・記録の失敗。以前は失敗しても何も出ず、ボタンが元に戻るだけだった
+     （保存できたように見え、開き直すと消えている）。 */
+  const [saveErr, setSaveErr] = useState('')
+  const [addErr, setAddErr] = useState('')
 
   // 利用者の切替時と初回読込時のみ同期する(記録追加のたびに編集中の目標を消さないため)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -68,11 +74,14 @@ export default function TechoBook({ u, techo, onSaveProfile, onAddLog, onDeleteL
   const setField = (k) => (e) => setF(s => ({ ...s, [k]: e.target.value }))
   const doSave = async () => {
     setSaving(true)
-    try { await onSaveProfile({ goal, interests: ints }); setDirty(false) } finally { setSaving(false) }
+    setSaveErr('')
+    try { await onSaveProfile({ goal, interests: ints }); setDirty(false) }
+    catch (e) { console.error('techo save failed:', e && e.code); setSaveErr(failText('保存できませんでした', e)) }
+    finally { setSaving(false) }
   }
   const doAdd = async () => {
     if (adding) return
-    setAdding(true)
+    setAdding(true); setAddErr('')
     try {
       await onAddLog({
         date: f.date || todayStr(), bpH: num(f.bpH), bpL: num(f.bpL), weight: num(f.weight),
@@ -80,7 +89,8 @@ export default function TechoBook({ u, techo, onSaveProfile, onAddLog, onDeleteL
         steps: num(f.steps), place: f.place || '', memo: f.memo || '',
       })
       setF(s => ({ ...blank, date: s.date }))
-    } finally { setAdding(false) }
+    } catch (e) { console.error('techo log failed:', e && e.code); setAddErr(failText('記録できませんでした', e)) }
+    finally { setAdding(false) }
   }
   /* ★large の入力欄は 16px 未満にしない（iOS はフォーカス時に画面ごと拡大してしまう）。
      高さ 48px は「押しやすい大きさ 44px 以上」の決まりに合わせたもの。 */
@@ -113,6 +123,7 @@ export default function TechoBook({ u, techo, onSaveProfile, onAddLog, onDeleteL
             <span style={{ fontSize: large ? 13 : 11.5, color: 'var(--fg-3)' }}>変更があります</span>
           </div>
         )}
+        {saveErr && <div role="alert" style={{ marginTop: 8, fontSize: large ? 14 : 12.5, color: 'var(--danger-700)', background: 'var(--danger-50)', borderRadius: 8, padding: '8px 12px' }}>{saveErr}</div>}
       </div>
 
       {/* 今日の記録 */}
@@ -154,6 +165,7 @@ export default function TechoBook({ u, techo, onSaveProfile, onAddLog, onDeleteL
           <button className="btn btn-primary" style={{ marginTop: large ? 14 : 10, ...(large ? { height: 50, fontSize: 16, width: '100%' } : {}) }} onClick={doAdd} disabled={adding}>
             {adding ? '記録中…' : 'この内容で記録する'}
           </button>
+          {addErr && <div role="alert" style={{ marginTop: 8, fontSize: large ? 14 : 12.5, color: 'var(--danger-700)', background: 'var(--danger-50)', borderRadius: 8, padding: '8px 12px' }}>{addErr}</div>}
         </div>
       )}
 
@@ -180,7 +192,7 @@ export default function TechoBook({ u, techo, onSaveProfile, onAddLog, onDeleteL
                   <span className="t-num">{l.steps != null ? l.steps : '—'}</span>
                   <span style={{ color: 'var(--fg-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[l.place, l.memo].filter(Boolean).join(' · ') || '—'}</span>
                   {canDelete && (
-                    <button className="btn btn-ghost btn-sm" title="この記録を削除" style={{ height: 24, padding: 0, justifyContent: 'center', color: 'var(--fg-3)' }} onClick={() => onDeleteLog(l.id)}>×</button>
+                    <button className="btn btn-ghost btn-sm" title="この記録を削除" style={{ height: 24, padding: 0, justifyContent: 'center', color: 'var(--fg-3)' }} aria-label="この記録を削除" onClick={() => onDeleteLog(l.id)}><Icon name="x" size={14} /></button>
                   )}
                 </div>
               ))}

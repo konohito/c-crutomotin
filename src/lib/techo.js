@@ -7,6 +7,7 @@
 import D from '../data/engine.js'
 import { dbEnabled, firebaseConfig, getFs } from './db.js'
 import { toEngineUser } from './realdata.js'
+import { errText } from './errmsg.js'
 
 // ログインID: u + 参加者ID(5桁)。Firebase Auth はメール形式が必要なため合成ドメインを付ける
 const PORTAL_DOMAIN = 'techo.cruto-motion.app'
@@ -156,7 +157,7 @@ export async function issuePortalAccount(u) {
   } catch (e) {
     await deleteApp(sec).catch(() => {})
     if (e && e.code === 'auth/email-already-in-use') throw new Error('この利用者のアカウントは発行済みです。パスワードを忘れた場合は管理者(Firebase コンソール)で再設定してください。')
-    throw new Error((e && e.message) || 'アカウント作成に失敗しました')
+    console.error('portal account failed:', e && e.code); throw new Error(errText(e, 'アカウントを作成できませんでした。通信を確認してもう一度お試しください'))
   }
   await deleteApp(sec).catch(() => {})
   const { fs, db } = await getFs()

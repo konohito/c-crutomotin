@@ -45,7 +45,7 @@ async function sdk() {
 
 // 記録用紙画像を Storage へアップロード → バックエンドの onSheetImageUpload が発火する
 export async function uploadSheetImage(file, { batchId, no }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です（VITE_FIREBASE_CONFIG）')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const { storage, bucket } = await sdk()
   const path = `sheets/${batchId}/${no != null ? no + '-' : ''}${Date.now()}-${file.name || 'sheet.jpg'}`
   const r = storage.ref(bucket, path)
@@ -76,7 +76,10 @@ export async function sheetImageUrl(storagePath) {
 }
 
 // 取り込みバッチ一覧（新しい順）をリアルタイム購読する。unsubscribe 関数を返す。
-export async function watchBatches(cb) {
+/* ★購読（onSnapshot）には必ず失敗の受け口を渡す。
+   渡さないと、途中で読めなくなっても何も起きず、画面は「0 件」や古い一覧のまま止まる
+   （読み込みの失敗と、本当に空なのとが見分けられない）。 */
+export async function watchBatches(cb, onErr) {
   if (!dbEnabled()) return () => {}
   const { firestore, db } = await sdk()
   const q = firestore.query(
@@ -86,7 +89,7 @@ export async function watchBatches(cb) {
   )
   return firestore.onSnapshot(q, (snap) => {
     cb(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-  })
+  }, (e) => { console.error('watchBatches failed:', e && e.code); if (onErr) onErr(e) })
 }
 
 // 未処理の読み取り件数を全バッチ横断でリアルタイム購読する（ナビのバッジ用）。
@@ -102,13 +105,13 @@ export async function watchPendingCount(cb) {
      取りこぼしに気づけなくなる）。失敗は失敗として呼び出し側へ渡し、バッジは前の値のままにする。 */
   return firestore.onSnapshot(q, (snap) => cb(snap.size, null), (e) => {
     console.warn('watchPendingCount failed:', e && e.message)
-    cb(null, (e && e.message) || '読み取りに失敗しました')
+    cb(null, '読み取りに失敗しました')
   })
 }
 
 // 読み取りを却下する（誤アップロード・関係ない画像など）。監査のため文書は残し status のみ変更。
 export async function rejectRecognition({ batchId, recognitionId }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const { firestore, db } = await sdk()
   await firestore.updateDoc(firestore.doc(db, 'batches', batchId, 'recognitions', recognitionId), {
     status: 'rejected', reviewedAt: firestore.serverTimestamp(),
@@ -116,7 +119,7 @@ export async function rejectRecognition({ batchId, recognitionId }) {
 }
 
 // 読み取りキュー(recognitions)をリアルタイム購読する。unsubscribe 関数を返す。
-export async function watchRecognitions(batchId, cb) {
+export async function watchRecognitions(batchId, cb, onErr) {
   if (!dbEnabled()) return () => {}
   const { firestore, db } = await sdk()
   const q = firestore.query(
@@ -125,7 +128,7 @@ export async function watchRecognitions(batchId, cb) {
   )
   return firestore.onSnapshot(q, (snap) => {
     cb(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-  })
+  }, (e) => { console.error('watchRecognitions failed:', e && e.code); if (onErr) onErr(e) })
 }
 
 // 処理済み(本登録/却下)の原本画像を Storage から削除する(ストレージ費用対策。失敗しても業務継続)
@@ -159,7 +162,7 @@ export async function sweepFinishedBatches(batchList) {
       else if (!done && b.finishedAt) {
         await firestore.updateDoc(firestore.doc(db, 'batches', b.id), { finishedAt: null })
       }
-    } catch { /* 個別の失敗は無視して次へ */ }
+    } catch (e) { console.warn('sweepFinishedBatches: 1 件飛ばしました', e && e.code) }
   }
 }
 
@@ -173,7 +176,7 @@ export function batchAllDone(batch, recs) {
 }
 
 // 当日受付 取り込みキュー(walkins)をリアルタイム購読する。unsubscribe 関数を返す。
-export async function watchWalkins(cb) {
+export async function watchWalkins(cb, onErr) {
   if (!dbEnabled()) return () => {}
   const { firestore, db } = await sdk()
   const q = firestore.query(
@@ -183,7 +186,7 @@ export async function watchWalkins(cb) {
   )
   return firestore.onSnapshot(q, (snap) => {
     cb(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-  })
+  }, (e) => { console.error('watchWalkins failed:', e && e.code); if (onErr) onErr(e) })
 }
 
 // 当日受付エントリのステータス更新(pending → committed → registered)
@@ -254,7 +257,7 @@ export async function loadLegacyExaminers() {
     const snap = await fs.getDoc(fs.doc(db, 'config', 'legacyExaminers'))
     const m = snap.exists() ? (snap.data() || {}).map : null
     return m && typeof m === 'object' ? m : {}
-  } catch { return {} }
+  } catch (e) { console.warn('loadLegacyExaminers failed:', e && e.code); return {} }
 }
 
 /* 卒業証書などに刷る発行者（法人名・事業所名・肩書・氏名）。
@@ -306,7 +309,7 @@ export function buildMeasurementDoc(user, finalValues, meta = {}) {
 // 問診票の本登録: measurement ドキュメントに kclAnswers をマージ保存(おもて/うら 2 枚で合流)し、
 // recognition を committed に更新する。測定値は上書きしない。
 export async function commitKclRecognition({ batchId, recognitionId, user, answers, year, date }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const { firestore, db } = await sdk()
   const y = year || D.CUR
   const clean = {}
@@ -325,7 +328,7 @@ export async function commitKclRecognition({ batchId, recognitionId, user, answe
 
 // 本登録: measurement を書き込み、recognition を committed に更新する
 export async function commitRecognition({ batchId, recognitionId, user, finalValues, meta }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const { firestore, db } = await sdk()
   const measurement = buildMeasurementDoc(user, finalValues, { ...meta, batchId, recognitionId })
   /* 文書 ID は評価日キー。年度キーで書いていたため、直後に呼ばれる saveMeasurement が
@@ -363,7 +366,7 @@ export async function commitRecognition({ batchId, recognitionId, user, finalVal
    - measurements/{id}_{年} … 年度ごとの測定値 + 基本チェックリスト回答(kclAnswers)
    onProgress(処理済み人数) で進捗を返す。 */
 export async function importNormalized(data, onProgress) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です(公開デモでは使えません)')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const { fs, db } = await getFs()
   const MEAS_FIELDS = ['walk5', 'walk5max', 'balR', 'balL', 'gripR', 'gripL', 'tug', 'height', 'weight', 'bmi']
   let batch = fs.writeBatch(db), n = 0, users = 0, meas = 0
