@@ -3,10 +3,23 @@
    - 白に近い面に、前のめりの太い斜体の名前が左から走り込む。絵・動きは無い
    - 業務画面の CSS とぶつからないよう、すべて mlg- で始める
    - 書体は index.html で読み込む Barlow Condensed（名前）と Zen Kaku Gothic New（本文）。
-     読み込めなくても端末の書体で読める（名前が広がって入力に届いても、入力のかたまりは
-     地の色で塗ってあるので文字は重ならない）
+     読み込めなくても端末の書体で読める。名前は、端末の書体ごとに幅をそろえる倍率
+     （下の @font-face の size-adjust）と幅の上限の 2 段で、入力の手前に収める
    - 色は下の変数 1 か所。文字と地の比は 4.5:1 以上
    ========================================================================== */
+/* 名前の書体が読み込めないときの代わり。端末の太い斜体を、Barlow Condensed とほぼ同じ幅
+   （「MOTION」で 2.6em 前後。Chrome で実測した幅から逆算）になるよう縮めて使う */
+@font-face { font-family: "mlg-fb-avenir"; font-style: italic; font-weight: 800; size-adjust: 76%;
+  src: local("Avenir Next Condensed Heavy Italic"), local("AvenirNextCondensed-HeavyItalic"); }
+@font-face { font-family: "mlg-fb-narrow"; font-style: italic; font-weight: 800; size-adjust: 79%;
+  src: local("Arial Narrow Bold Italic"), local("ArialNarrow-BoldItalic"); }
+@font-face { font-family: "mlg-fb-helv"; font-style: italic; font-weight: 800; size-adjust: 63%;
+  src: local("Helvetica Neue Bold Italic"), local("HelveticaNeue-BoldItalic"); }
+@font-face { font-family: "mlg-fb-arial"; font-style: italic; font-weight: 800; size-adjust: 65%;
+  src: local("Arial Bold Italic"), local("Arial-BoldItalicMT"); }
+@font-face { font-family: "mlg-fb-roboto"; font-style: italic; font-weight: 800; size-adjust: 64%;
+  src: local("Roboto Bold Italic"), local("Roboto-BoldItalic"); }
+
 .mlg {
   --mlg-bg: #F5F6F7;
   --mlg-ink: #0F1422;
@@ -15,11 +28,11 @@
   --mlg-line-in: #808697; /* 入力欄の下線。地との比 3.36（欄がどこにあるか分かる濃さ） */
   --mlg-ac: #E0600F;
   --mlg-btn: #0F1422;
-  --mlg-btn-off: #3A4152;
+  --mlg-btn-off: #5A6275;
   --mlg-btnink: #FFFFFF;
   --mlg-alert: #9C2D1C;
   --mlg-f-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Meiryo", sans-serif;
-  --mlg-f-name: "Barlow Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --mlg-f-name: "Barlow Condensed", "mlg-fb-avenir", "mlg-fb-narrow", "mlg-fb-helv", "mlg-fb-arial", "mlg-fb-roboto", sans-serif;
   position: relative;
   overflow: hidden;
   display: flex;
@@ -41,8 +54,14 @@
   position: absolute;
   left: -2.4vw;
   top: 50%;
-  transform: translateY(-54%);
+  /* 上下に .2em の余白を足した分、-54% ではなく -52.67% で見本と同じ高さになる */
+  transform: translateY(-52.67%);
   margin: 0;
+  padding: .2em .08em .2em 0; /* 右は斜体の傾きが箱からはみ出す分。無いと最後の字の右上が欠ける */
+  /* 幅の上限：入力のかたまりの左端（92vw - 340px）の 24px 手前まで。
+     どの書体になっても、これより右へは出ない（はみ出す分はここで切る） */
+  max-width: calc(94.4vw - 364px);
+  overflow: hidden;
   font-family: var(--mlg-f-name);
   font-style: italic;
   font-weight: 800;
@@ -57,15 +76,13 @@
   user-select: none;
 }
 
-/* ---- 入力のかたまり：右下。名前より手前で、地の色で塗る ---- */
+/* ---- 入力のかたまり：右下 ---- */
 .mlg-body {
   position: relative;
   z-index: 1;
   width: 100%;
   max-width: 340px;
   min-width: 0;
-  background: var(--mlg-bg);
-  box-shadow: 0 0 0 20px var(--mlg-bg);
 }
 .mlg-cap {
   margin: 0 0 36px;
@@ -142,7 +159,7 @@
 .mlg-btn:disabled {
   cursor: default;
   opacity: 1;
-  background: var(--mlg-btn-off); /* 押せない間は一段うすい紺。白文字との比 10.1 */
+  background: var(--mlg-btn-off); /* 押せない間は明るい灰紺。白文字との比 6.11 */
 }
 .mlg .mlg-btn:focus-visible,
 .mlg .mlg-q > summary:focus-visible {
@@ -196,7 +213,7 @@
   height: 24px;
   line-height: 22px;
   text-align: center;
-  border: 1px solid var(--mlg-line);
+  border: 1px solid var(--mlg-line-in);
   border-radius: 50%;
 }
 .mlg-q[open] > summary > span {
@@ -245,8 +262,10 @@
     transform: none;
     font-size: 232px;
     padding: 36px 0 28px;
+    max-width: none;
+    overflow: visible;
   }
-  .mlg-body { max-width: 380px; box-shadow: none; }
+  .mlg-body { max-width: 380px; }
 }
 @media (max-width: 700px) {
   .mlg { padding: 0 28px 36px; }
