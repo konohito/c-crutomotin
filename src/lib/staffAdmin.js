@@ -80,7 +80,7 @@ export async function addStaff({ email, password, name }) {
         await deleteApp(sec).catch(() => {})
         const wrong = e2 && (e2.code === 'auth/wrong-password' || e2.code === 'auth/invalid-credential')
         throw new Error(wrong
-          ? 'このメールアドレスのアカウントは既にあります。いまのパスワードを入れてください（分からないときは管理者にお知らせください。管理者が設定し直します）。'
+          ? 'このメールアドレスのアカウントは既にあります。いまのパスワードを入れてください（分からないときは、このアプリを用意した担当者にお知らせください）。'
           : (AUTH_ERR[e2 && e2.code] || (e2 && e2.message) || 'アカウントの確認に失敗しました'))
       }
     } else {

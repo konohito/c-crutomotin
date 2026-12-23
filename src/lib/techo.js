@@ -156,7 +156,7 @@ export async function issuePortalAccount(u) {
     await authMod.signOut(secAuth)
   } catch (e) {
     await deleteApp(sec).catch(() => {})
-    if (e && e.code === 'auth/email-already-in-use') throw new Error('この利用者のアカウントは発行済みです。パスワードを忘れた場合は管理者にお知らせください（管理者が設定し直します）。')
+    if (e && e.code === 'auth/email-already-in-use') throw new Error('この利用者のアカウントは発行済みです。パスワードを忘れた場合は、このアプリを用意した担当者にお知らせください。')
     console.error('portal account failed:', e && e.code); throw new Error(errText(e, 'アカウントを作成できませんでした。通信を確認してもう一度お試しください'))
   }
   await deleteApp(sec).catch(() => {})

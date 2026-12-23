@@ -127,9 +127,10 @@ export default function CsvImport() {
           />
         </Card>
         <Card pad>
-          {/* 常に出すのは題だけ。5 つのルールは（?）を押したときに出す */}
-          <Help title="取り込みのルールを見る" label={<span className="t-h4">取り込みのルール</span>}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '4px 0' }}>
+          {/* 常に出すのは題と、上書きの注意の 1 行（これは畳まない）。5 つのルールは（?）を押したときに出す */}
+          <Help title="取り込みのルールを見る"
+            label={<span><span className="t-h4" style={{ display: 'block' }}>取り込みのルール</span>台帳に同じ方がいれば、その方の情報を更新します</span>}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '4px 0', color: 'var(--fg-1)' }}>
             <Rule n={1}><b>参加者 ID → 氏名</b> の順で台帳から同じ方を探し、既存の方は情報を更新します</Rule>
             <Rule n={2}>見つからない方は<b>新規登録</b>されます（ID は自動で決まります）</Rule>
             <Rule n={3}>測定値の列があれば<b>今年度の結果</b>として登録し、チャートに反映します</Rule>

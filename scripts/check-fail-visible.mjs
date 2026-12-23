@@ -157,6 +157,16 @@ console.log('== ログインの前後に出る画面は、ログイン画面と�
   ok(!/horizontalOrange/.test(ag), 'AuthGate: 会社ロゴを読み込んでいない')
 }
 
+console.log('== パスワードが分からないときの案内は 4 か所とも同じ言い方 ==')
+{
+  for (const f of ['src/lib/staffAdmin.js', 'src/lib/techo.js', 'src/screens/Staff.jsx', 'src/screens/TechoList.jsx']) {
+    const s = strip(read(f))
+    ok(/このアプリを用意した担当者にお知らせください/.test(s), `${f}: 頼る先が書いてある`)
+    ok(!/管理者が設定し直します/.test(s), `${f}: 「管理者が設定し直します」（アプリに手段が無く行き止まり）が残っていない`)
+  }
+  ok(/台帳に同じ方がいれば、その方の情報を更新します/.test(strip(read('src/screens/CsvImport.jsx')).split('<Help title="取り込みのルールを見る"')[1].split('>\n')[0] + ''), '利用者情報取り込み: 上書きの注意は畳まず常に出す')
+}
+
 console.log('== 画面の文言に作りの言葉・絵文字を出さない ==')
 {
   /* ★2026-12-23 第2弾で足した語: 照合・信頼度・しきい値・同期・BOM・ファイルメーカー・ダミー・本番フロー・台形補正 */
@@ -172,6 +182,7 @@ console.log('== 画面の文言に作りの言葉・絵文字を出さない =='
       const texts = [...l.matchAll(/'([^']*)'|`([^`]*)`|"([^"]*)"|>([^<>{}]+)</g)].map(m => m[1] || m[2] || m[3] || m[4] || '').filter(t => ja.test(t))
       for (const t of texts) {
         if (/console\./.test(l)) continue
+        if (/\.download\s*=/.test(l)) continue // ダウンロードのファイル名は外に出るものなので変えない（画面の文ではない）
         const m = t.match(jargon)
         if (m) ok(false, `${p}:${i + 1} 作りの言葉「${m[0]}」: ${t.slice(0, 60)}`)
         if (emoji.test(t)) ok(false, `${p}:${i + 1} 絵文字: ${t.slice(0, 60)}`)

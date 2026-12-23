@@ -58,7 +58,7 @@ export default function IdLookup() {
     const blob = new Blob([resultCsv(res.rows)], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = (fname.replace(/\.csv$/i, '') || 'ID検索') + '_ID.csv'
+    a.download = (fname.replace(/\.csv$/i, '') || '照合結果') + '_ID.csv'
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
