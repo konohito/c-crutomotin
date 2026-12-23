@@ -7,7 +7,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   IDLE_MINUTES, IDLE_MS, IDLE_NOTICE_KEY, IDLE_NOTICE_TEXT, IDLE_COLOR,
-  createStaffIdle, isStaffBoot, beginStaffIdle, withHold, hasIdleNotice, clearIdleNotice,
+  createStaffIdle, isStaffBoot, beginStaffIdle, beginOrSignOut, withHold, hasIdleNotice, clearIdleNotice,
 } from './idle.js'
 import { warnColors, contrast, hexToRgb } from './cruto-idle.js'
 import { sessionIdOf } from './auth.js'
@@ -331,4 +331,71 @@ test('つなぎの場所（画面のソース）: 職員の分岐だけで start
     ['src/store.jsx', "withHold('import', importCsvText)"],
   ]
   for (const [f, s] of wraps) assert.ok(read(f).includes(s), `${f}: ${s}`)
+})
+
+test('数え始めが例外で失敗したら、画面を開かずにログアウトする（数えないまま開かない）', async () => {
+  let outs = 0
+  const err = console.error; console.error = () => {}
+  try {
+    assert.equal(await beginOrSignOut(async () => { throw new Error('壊れた') }, async () => { outs++ }), false)
+    assert.equal(outs, 1)
+    assert.equal(await beginOrSignOut(() => { throw new Error('同期でも') }, async () => { outs++; throw new Error('通信') }), false, 'ログアウトも失敗しても画面は開かない')
+    assert.equal(outs, 2)
+  } finally { console.error = err }
+  assert.equal(await beginOrSignOut(async () => false, async () => { outs++ }), false, '期限切れ（false）は部品がログアウトする')
+  assert.equal(await beginOrSignOut(async () => true, async () => { outs++ }), true)
+  assert.equal(await beginOrSignOut(async () => 'yes', async () => { outs++ }), false, 'true 以外は開かない')
+  assert.equal(outs, 2)
+  const gate = read('src/ui/AuthGate.jsx')
+  assert.match(gate, /beginOrSignOut\(\(\) => beginStaffIdle\(/)
+  assert.ok(!/return true \}\)/.test(gate), '例外で画面を開く側（return true）に倒さない')
+})
+
+// 保存の口（関数の側）で札を出す。画面を足しても漏れないように、書き込みの口を一覧で固定する
+const WRITE_FNS = {
+  'src/lib/realdata.js': ['saveUserFields', 'createUserDoc', 'createUserWithNewId', 'saveMeasurement', 'saveKclAnswers', 'addUserMemo', 'saveInbody'],
+  'src/lib/deletion.js': ['deleteUser', 'deleteMeasurement', 'deleteUsersBulk'],
+  'src/lib/db.js': ['uploadSheetImage', 'bumpBatchUpload', 'rejectRecognition', 'deleteSheetImage', 'markBatchDone', 'sweepFinishedBatches', 'updateWalkin', 'deleteWalkin', 'clearWalkInFlag', 'createEvent', 'saveCertConfig', 'commitKclRecognition', 'commitRecognition', 'importNormalized'],
+  'src/lib/techo.js': ['saveTechoProfile', 'addTechoLog', 'deleteTechoLog', 'issuePortalAccount'],
+  'src/lib/merge.js': ['mergeUsers', 'undoMerge', 'applyWardChange', 'undoWardChange', 'setMeasurementProgram', 'undoMeasurementProgram'],
+  'src/lib/staffAdmin.js': ['updateStaffName', 'addStaff', 'revokeStaff'],
+}
+const bodyOf = (src, name) => { const i = src.indexOf('export async function ' + name + '('); if (i < 0) return null; const j = src.indexOf('\n}\n', i); return src.slice(i, j < 0 ? undefined : j + 2) }
+
+test('保存の口: 書き込む関数はすべて、関数の側で札を出して finally で下げる', () => {
+  for (const [f, names] of Object.entries(WRITE_FNS)) {
+    const src = read(f)
+    assert.match(src, /import \{ hold \} from '\.\/idle\.js'/, f)
+    for (const n of names) {
+      const b = bodyOf(src, n)
+      assert.ok(b, `${f}: ${n} が無い`)
+      assert.match(b, /^export async function [^\n]*\{\n  const release = hold\('saving'\)[^\n]*\n  try \{\n/, `${f}: ${n} の最初で札を出す`)
+      assert.match(b, /\n  \} finally \{ release\(\) \}\n\}$/, `${f}: ${n} の最後に finally で下げる`)
+    }
+  }
+})
+
+test('保存の口: 書き込みの呼び出しがある関数は、すべて上の一覧に入っている（漏れの検出）', () => {
+  const WRITE = /\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch|runTransaction|uploadBytes|deleteObject)\(|\.(set|update|delete|commit)\(/
+  const listed = new Set(Object.values(WRITE_FNS).flat())
+  const helpers = new Set(['createUserWithFreshId', 'createUserWithGivenId']) // userId.js: realdata の createUserDoc・createUserWithNewId からだけ呼ばれる
+  const missing = []
+  for (const f of readdirSync(join(ROOT, 'src/lib')).filter((x) => /\.js$/.test(x) && x !== 'cruto-idle.js')) {
+    const src = read('src/lib/' + f)
+    const re = /^export async function ([A-Za-z0-9_]+)\(/gm
+    let m
+    while ((m = re.exec(src))) {
+      const b = bodyOf(src, m[1])
+      if (b && WRITE.test(b) && !listed.has(m[1]) && !helpers.has(m[1])) missing.push(f + ':' + m[1])
+    }
+  }
+  assert.deepEqual(missing, [], '札の無い書き込みの口')
+})
+
+test('保存の口: 札は処理の間だけ出て、失敗しても下がる（実物の関数・公開デモの設定で動かす）', async () => {
+  const holds = globalThis.__crutoIdleHolds
+  const before = holds.size
+  const { uploadSheetImage } = await import('./db.js')
+  await assert.rejects(uploadSheetImage({ name: 'a.jpg' }, { batchId: 'b', no: 1 }))
+  assert.equal(holds.size, before, '失敗しても札が残らない')
 })

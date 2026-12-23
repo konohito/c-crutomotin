@@ -8,6 +8,7 @@ import { dbEnabled, getFs } from './db.js'
 import { assertSavable, assertSmiSavable } from './validate.js'
 import { createUserWithFreshId, createUserWithGivenId } from './userId.js'
 import { errText } from './errmsg.js'
+import { hold } from './idle.js'
 
 export const realDataEnabled = () => dbEnabled()
 
@@ -188,6 +189,8 @@ export function toEngineUser(u, measList) {
      'moved' … 引っ越し・所属変更。これまでの測定は前の地区のまま出す（履歴に残す）
    誤りの訂正で勝手に履歴が増えると、提出 CSV が過去の誤った地区のまま出てしまうため既定は 'fix'。 */
 export async function saveUserFields(id, patch, districtChange = 'fix') {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const u = D.users.find(x => x.id === id)
   // 地区が変わるか（変わる場合、'moved' なら変更前の地区をこれまでの測定日つきで履歴に残す）
   let history = null
@@ -233,6 +236,7 @@ export async function saveUserFields(id, patch, districtChange = 'fix') {
     if (patch.muniName !== undefined) u.muni = patch.muniName
     if (history) u.districtHistory = history
   }
+  } finally { release() }
 }
 
 // 新規利用者の文書の中身。venueName＝行政区。muni はメモリの id と一致させる（再読込後もフィルタが揃うように）。
@@ -250,9 +254,12 @@ function userDocOf(u) {
 /* ID が決まっている新規利用者を Firestore に保存（CSV に ID が書いてある行など）。
    ★その ID がもう台帳に在れば書かない（失敗にする。e.idTaken = true）。上書きしない。 */
 export async function createUserDoc(u) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) return
   const { fs, db } = await getFs()
   await createUserWithGivenId({ fs, db }, { id: u.id, docOf: () => userDocOf(u) })
+  } finally { release() }
 }
 
 /* 参加者 ID を採番して新規利用者を保存する。u.id に決まった ID を入れて返す。
@@ -260,6 +267,8 @@ export async function createUserDoc(u) {
      後の人が前の人を上書きする（src/lib/userId.js の説明を参照）。
    ★メモリ（D.users）への追加は、これが成功してから呼び出し側で行う。 */
 export async function createUserWithNewId(u, code) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const firstId = D.newUserId(code)
   if (!dbEnabled()) { u.id = firstId; return firstId }
   const { fs, db } = await getFs()
@@ -269,6 +278,7 @@ export async function createUserWithNewId(u, code) {
     docOf: () => userDocOf(u),
   })
   return u.id
+  } finally { release() }
 }
 
 // 年度の測定値を更新（5領域・総合スコアを再計算 + Firestore 保存）
@@ -277,6 +287,8 @@ export async function createUserWithNewId(u, code) {
 // 省略時は「その年度の最新の測定」、それも無ければ評価日から新しいドキュメントを作る。
 // opts.force=true で範囲チェックを素通しする（職員が「この値のまま保存」を選んだとき）。
 export async function saveMeasurement(id, year, values, date, key, opts = {}) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   /* 人体としてあり得ない値（体重 591kg・身長 51.6cm・握力 222kg など）は、
      台帳にもメモリにも一切触れる前にここで止める。保存経路はすべてこの関数を通るため、
      ここが最後の砦になる。しきい値と根拠は src/lib/validate.js を参照。 */
@@ -382,6 +394,7 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
     if (d !== undefined && u.kcl && u.kcl[year]) u.kcl[year].date = d
   }
   return s
+  } finally { release() }
 }
 
 /* 評価年の付け替え(moveMeasurementYear)は廃止した。
@@ -396,6 +409,8 @@ export async function saveMeasurement(id, year, values, date, key, opts = {}) {
 // setDoc(merge) のキー単位マージではなく updateDoc でマップごと置き換える。
 // date(評価日)を渡すと合わせて保存する(undefined なら触らない。'' は未記入=null 扱い)
 export async function saveKclAnswers(id, year, answers, date) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const clean = {}
   Object.entries(answers || {}).forEach(([k, v]) => { if (v === 'yes' || v === 'no') clean[k] = v })
   const d = date === undefined ? undefined : (normDate(date) || null)
@@ -420,12 +435,15 @@ export async function saveKclAnswers(id, year, answers, date) {
     if (d !== undefined && u.meas[year]) u.meas[year].date = d
   }
   return clean
+  } finally { release() }
 }
 
 /* 気づきメモを 1 件追加する（利用者文書の memos 配列に足す）。
    arrayUnion で足すので、同じ方を 2 台の端末で同時に開いていても取りこぼさない。
    メモは消さない（訂正は追記で残す）＝台帳の監査性を測定値と揃える。 */
 export async function addUserMemo(id, memo) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const entry = { date: memo.date || '', text: String(memo.text || ''), by: memo.by || '', at: new Date().toISOString() }
   if (dbEnabled()) {
     const { fs, db } = await getFs()
@@ -434,12 +452,15 @@ export async function addUserMemo(id, memo) {
   const u = D.users.find(x => x.id === id)
   if (u) { u.memos = [...(u.memos || []), entry] }
   return entry
+  } finally { release() }
 }
 
 /* InBody(体組成)の値を、その年度の測定ドキュメントに保存する。
    CSV の紐づけ取り込みから呼ぶ（以前は画面の中だけに入れていたため再読み込みで消えていた）。
    測定値(values)には触らない。ルールが userId/year を要求するので必ず一緒に書く。 */
 export async function saveInbody(id, year, inbody, date) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const u = D.users.find(x => x.id === id)
   // SMI は画面に出す唯一の値なので、あり得ない値はここで止める（桁の打ち間違い対策）
   assertSmiSavable(inbody && inbody.smi, u ? u.sex : '')
@@ -459,6 +480,7 @@ export async function saveInbody(id, year, inbody, date) {
   }
   if (u) { u.inbody = u.inbody || {}; u.inbody[year] = { ...clean, date: d } }
   return clean
+  } finally { release() }
 }
 
 // Firestore から全利用者・全測定を読み込み、エンジンへ適用する。

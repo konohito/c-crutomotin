@@ -8,6 +8,7 @@ import D from '../data/engine.js'
 import { dbEnabled, firebaseConfig, getFs } from './db.js'
 import { toEngineUser } from './realdata.js'
 import { errText } from './errmsg.js'
+import { hold } from './idle.js'
 
 // ログインID: u + 参加者ID(5桁)。Firebase Auth はメール形式が必要なため合成ドメインを付ける
 const PORTAL_DOMAIN = 'techo.cruto-motion.app'
@@ -100,13 +101,18 @@ export async function loadTecho(u) {
 
 // 目標・興味関心を保存
 export async function saveTechoProfile(u, { goal, interests }) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) { Object.assign(demoOf(u), { goal, interests }); return }
   const { fs, db } = await getFs()
   await fs.setDoc(fs.doc(db, 'techo', u.id), { goal: goal || '', interests: interests || [], updatedAt: fs.serverTimestamp() }, { merge: true })
+  } finally { release() }
 }
 
 // 体調・活動記録を 1 件追加(新しい順の配列に入れて返す)
 export async function addTechoLog(u, entry) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) {
     const e = { ...entry, id: 'm' + Date.now() }
     demoOf(u).logs.unshift(e)
@@ -115,10 +121,13 @@ export async function addTechoLog(u, entry) {
   const { fs, db } = await getFs()
   const ref = await fs.addDoc(fs.collection(db, 'techo', u.id, 'logs'), { ...entry, at: fs.serverTimestamp() })
   return { ...entry, id: ref.id }
+  } finally { release() }
 }
 
 // 記録を削除(職員のみ。誤入力の訂正用)
 export async function deleteTechoLog(u, logId) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) {
     const d = demoOf(u)
     d.logs = d.logs.filter(l => l.id !== logId)
@@ -127,12 +136,15 @@ export async function deleteTechoLog(u, logId) {
   }
   const { fs, db } = await getFs()
   await fs.deleteDoc(fs.doc(db, 'techo', u.id, 'logs', logId))
+  } finally { release() }
 }
 
 // ---- 利用者アカウント発行 -----------------------------------------------------
 // ログインID(u+参加者ID)と初期パスワードで Firebase Auth ユーザーを作成し、本人と紐付ける。
 // 戻り値 { loginId, password }。パスワードはこの時にしか表示できない(保存しない)。
 export async function issuePortalAccount(u) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const loginId = portalLoginId(u.id)
   const password = genPassword()
   if (!dbEnabled()) {
@@ -166,6 +178,7 @@ export async function issuePortalAccount(u) {
   await fs.setDoc(fs.doc(db, 'users', u.id), { portal }, { merge: true })
   u.portal = portal
   return { loginId, password }
+  } finally { release() }
 }
 
 // ---- 利用者ポータル(本人ログイン後) ------------------------------------------

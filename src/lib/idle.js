@@ -12,6 +12,9 @@
      ログアウトのあとは必ず読み込み直す（redirectTo）。 */
 import { createIdle, hold, defaultWarnUI } from './cruto-idle.js'
 
+/** 札（保存の口が try/finally で出す）。部品の hold をそのまま渡す。 */
+export { hold }
+
 /** 自動ログアウトまでの分数（ここ1か所）。 */
 export const IDLE_MINUTES = 30
 export const IDLE_MS = IDLE_MINUTES * 60 * 1000
@@ -83,6 +86,20 @@ export async function beginStaffIdle({ user, getSessionId, signOut, redirectTo, 
   const idle = make({ sessionId: sid, signOut, redirectTo })
   holder.current = idle
   return idle.start()
+}
+
+/**
+ * 数え始めが例外で失敗したときは、数えないまま職員の画面を開かない（ログアウトしてログイン画面へ戻す）。
+ * 返り値: true=画面を描いてよい / false=描かない。
+ */
+export async function beginOrSignOut(begin, signOut) {
+  try {
+    return (await begin()) === true
+  } catch (e) {
+    console.error('idle start failed:', e)
+    try { await signOut() } catch (e2) { console.error('signOut failed:', e2) }
+    return false
+  }
 }
 
 /** 時間のかかる処理（用紙の送信・読み取り・本登録・取り込み）を包み、その間は自動ログアウトで切らない。 */

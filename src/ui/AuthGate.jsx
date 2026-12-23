@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { authEnabled, watchAuth, signOutUser, sessionIdOf } from '../lib/auth.js'
-import { beginStaffIdle, isStaffBoot } from '../lib/idle.js'
+import { beginStaffIdle, beginOrSignOut, isStaffBoot } from '../lib/idle.js'
 import { loadRealData } from '../lib/realdata.js'
 import { loadPortalData } from '../lib/techo.js'
 import { getStaffProfile } from '../lib/staffAdmin.js'
@@ -78,10 +78,11 @@ function RealDataBoot({ user, children }) {
     let alive = true
     setRes(null)
     // 職員の画面を描く前に数え始める。すでに時間を超えていれば（false）画面を描かない（ログアウトが始まっている）
-    const beginIdle = () => beginStaffIdle({
+    // 数え始めが例外で失敗したら、数えないまま画面を開かない（ログアウトしてログイン画面へ戻す）
+    const beginIdle = () => beginOrSignOut(() => beginStaffIdle({
       user, getSessionId: sessionIdOf, signOut: signOutUser,
       redirectTo: import.meta.env.BASE_URL || '/', holder: idleRef, isAlive: () => alive,
-    }).catch((e) => { console.error('idle start failed:', e); return true })
+    }), signOutUser)
     loadRealData()
       .catch((e) => { console.error('loadRealData failed:', e); return { loaded: false, error: errText(e) } })
       .then(async (r) => {
