@@ -12,6 +12,7 @@
   --mlg-ink: #0F1422;
   --mlg-sub: #4B5467;
   --mlg-line: #B9BEC9;
+  --mlg-line-in: #808697; /* 入力欄の下線。地との比 3.36（欄がどこにあるか分かる濃さ） */
   --mlg-ac: #E0600F;
   --mlg-btn: #0F1422;
   --mlg-btn-off: #3A4152;
@@ -91,7 +92,7 @@
   min-height: 44px;
   padding: 10px 0 12px;
   border: 0;
-  border-bottom: 1px solid var(--mlg-line);
+  border-bottom: 1px solid var(--mlg-line-in);
   border-radius: 0;
   background: transparent;
   color: var(--mlg-ink);
