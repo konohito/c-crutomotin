@@ -10,6 +10,7 @@ import { useAuth } from '../ui/AuthGate.jsx'
 import { Card, Select } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { failText } from '../lib/errmsg.js'
+import { withHold } from '../lib/idle.js'
 
 const GRID = '76px 1.5fr 96px 1.3fr 128px 110px 30px'
 const PER = 12
@@ -216,7 +217,7 @@ export function BulkDeletePanel() {
     try { setPlans(await Promise.all(picked.map(id => planUserDeletion(id)))) }
     catch (e) { showToast(failText('確認に失敗しました', e)) }
   }
-  const run = async () => {
+  const run = withHold('saving', async () => {
     setBusy(true); setResult(null)
     try {
       const r = await deleteUsersBulk(picked, { by: (user && user.uid) || null, byName, reason: reason.trim() || null })
@@ -226,7 +227,7 @@ export function BulkDeletePanel() {
       set(s => ({ rev: s.rev + 1 }))
     } catch (e) { showToast(failText('削除に失敗しました', e)) }
     setBusy(false)
-  }
+  })
 
   const totalMeas = plans ? plans.reduce((a, p) => a + p.measurements.length, 0) : 0
   const pastYears = plans ? [...new Set(plans.flatMap(p => p.pastYears))].sort() : []

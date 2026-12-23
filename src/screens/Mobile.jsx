@@ -7,6 +7,7 @@ import { Icon } from '../ui/icons.jsx'
 import IOSDevice from '../ui/IOSDevice.jsx'
 import { horizontalWhite } from '../ui/logos'
 import { errText } from '../lib/errmsg.js'
+import { withHold } from '../lib/idle.js'
 
 // 本番(実データ)は実際の一括アップロード画面、公開デモは従来のモックアップを表示する。
 export default function Mobile() {
@@ -257,7 +258,7 @@ function SheetUploader() {
     setItems([]); setLabel(''); setBatchId(newBatchId())
   }
 
-  const uploadAll = async () => {
+  const uploadAll = withHold('upload', async () => {
     if (busy) return
     setBusy(true)
     const pend = items.filter(it => it.status === 'wait' || it.status === 'err')
@@ -281,7 +282,7 @@ function SheetUploader() {
     /* 失敗の数はこの場で数える。以前は送信前の一覧（items）から数えていたため、
        いま失敗したものが 0 件と数えられ、失敗しても「完了しました」と出ていた。 */
     showToast(failed ? `${failed} 枚を送信できませんでした。もう一度「送信」を押してください` : '送信が完了しました')
-  }
+  })
 
   const doneN = items.filter(it => it.status === 'done').length
   const errN = items.filter(it => it.status === 'err').length

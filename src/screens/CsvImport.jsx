@@ -5,6 +5,7 @@ import { importNormalized, dbEnabled } from '../lib/db.js'
 import { Card, Select, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { failText } from '../lib/errmsg.js'
+import { withHold } from '../lib/idle.js'
 
 const CSV_COLS = ['参加者ID', '氏名', 'かな（ふりがな）', '生年月日', '性別', '電話番号', '５ｍ通常歩行', '開眼片足立ち 右', '開眼片足立ち 左', '握力 右', '握力 左', 'TUG', '身長', '体重', 'SMI *', '骨格筋量 *', '体脂肪率 *', 'InBody点数 *']
 
@@ -42,7 +43,7 @@ export default function CsvImport() {
     setJsonImp({ name: file.name, data, years })
     setJsonBusy(0)
   }
-  const runJson = async () => {
+  const runJson = withHold('import', async () => {
     setJsonBusy(1)
     try {
       const res = await importNormalized(jsonImp.data, (u) => setJsonBusy(u))
@@ -53,7 +54,7 @@ export default function CsvImport() {
       setJsonBusy(0)
       showToast(failText('取り込みに失敗しました', e))
     }
-  }
+  })
 
   const onFile = (file) => {
     if (!file) return

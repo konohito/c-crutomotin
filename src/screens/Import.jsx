@@ -10,6 +10,7 @@ import { Icon } from '../ui/icons.jsx'
 import { kclSideList, ansKind, ANS_STYLE, kclStats, kclAutoOk } from '../ui/kclanswers.jsx'
 import { checkValues } from '../lib/validate.js'
 import { errText, failText } from '../lib/errmsg.js'
+import { withHold } from '../lib/idle.js'
 
 
 const GRID = '42px 168px repeat(8, 1fr) 92px 128px'
@@ -32,14 +33,14 @@ function LiveOcrCard() {
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
 
-  const onPick = async (e) => {
+  const onPick = withHold('ocr', async (e) => {
     const file = e.target.files && e.target.files[0]
     if (!file) return
     setBusy(true); setError(''); setResult(null)
     try { setResult(await recognizeSheet(file)) }
     catch (err) { setError(failText('読み取れませんでした', err)) }
     finally { setBusy(false); if (inputRef.current) inputRef.current.value = '' }
-  }
+  })
 
   return (
     <Card pad style={{ borderColor: 'var(--brand-200)' }}>
@@ -138,7 +139,7 @@ function RecReviewModal({ rec, batchId, onClose, onDone }) {
   const issues = checkValues(editedValues())
   const hasError = issues.some(x => x.level === 'error')
 
-  const save = async () => {
+  const save = withHold('saving', async () => {
     if (!sel) { showToast('本登録する利用者を選択してください'); return }
     if (hasError && !force) { showToast('あり得ない値が残っています。値を直すか、確認のうえチェックを入れてください'); return }
     setBusy(true)
@@ -161,7 +162,7 @@ function RecReviewModal({ rec, batchId, onClose, onDone }) {
       onDone()
       onClose()
     } catch (e) { showToast(failText('本登録に失敗しました', e)); setBusy(false) }
-  }
+  })
 
   return (
     <Modal onClose={onClose} width={img !== 'none' ? 'min(1080px, 96vw)' : 560}>
@@ -442,7 +443,7 @@ function ProdImport() {
     deleteSheetImage(rec.storagePath).catch(() => {})
   }
 
-  const commitReady = async () => {
+  const commitReady = withHold('saving', async () => {
     if (!ready.length || bulkBusy) return
     setBulkBusy(true)
     let ok = 0, ng = 0
@@ -452,7 +453,7 @@ function ProdImport() {
     setBulkBusy(false)
     set(s => ({ rev: s.rev + 1 }))
     showToast(ng ? `${ok} 件を本登録しました。${ng} 件は登録できませんでした（一覧に残っています。1 件ずつ開いて確認してください）` : `${ok} 件を本登録しました`)
-  }
+  })
 
   // 一括却下: 本登録していない行(要確認・エラー含む)をまとめて却下する
   // (テスト撮影や撮り直し前の分を 1 件ずつ消さなくて済むように)

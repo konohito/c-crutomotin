@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { signIn, authErrorMessage } from '../lib/auth.js'
 import { portalEmailOf } from '../lib/techo.js'
+import { hasIdleNotice, IDLE_NOTICE_TEXT } from '../lib/idle.js'
 
 /* ログイン画面。Firebase Auth（メール＋パスワード）。
    - 職員: メールアドレスでログイン → 管理画面
@@ -11,6 +12,8 @@ export default function Login() {
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  // 操作が無くて自動でログアウトしたあとだけ、1行で知らせる（次のログインで消える）
+  const [idleOut] = useState(() => hasIdleNotice())
 
   const submit = async (e) => {
     e.preventDefault()
@@ -32,6 +35,7 @@ export default function Login() {
       <h1 className="mlg-giant">Motion</h1>
       <form className="mlg-body" onSubmit={submit}>
         <p className="mlg-cap">介護予防・体力測定管理</p>
+        {idleOut && <p className="mlg-info" role="status">{IDLE_NOTICE_TEXT}</p>}
         <label className="mlg-field">
           <span className="mlg-label">メールアドレス または ログインID</span>
           <input className="mlg-input" type="text" autoComplete="username" value={email}
