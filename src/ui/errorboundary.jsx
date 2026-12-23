@@ -13,6 +13,23 @@ import { Component } from 'react'
 
 function Fallback({ err, full, hint }) {
   const msg = (err && err.message) || String(err || '')
+  /* アプリ全体で落ちたとき（ログインの前後どちらでも出うる）は、ログイン画面と同じ枠で出す（login.css） */
+  if (full) return (
+    <div className="mlg">
+      <p className="mlg-giant">Motion</p>
+      <main className="mlg-body">
+        <h1 className="mlg-h">この画面を表示できませんでした</h1>
+        <p className="mlg-p">{hint}</p>
+        <button className="mlg-btn" onClick={() => window.location.reload()}>読み込み直す</button>
+        {msg && (
+          <details className="mlg-more">
+            <summary>くわしく（問い合わせのときにお知らせください）</summary>
+            <pre>{msg}</pre>
+          </details>
+        )}
+      </main>
+    </div>
+  )
   const box = (
     <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--danger-500)', borderRadius: 12, padding: '22px 24px', maxWidth: 560, width: '100%' }}>
       <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--danger-700)' }}>この画面を表示できませんでした</div>
@@ -26,8 +43,7 @@ function Fallback({ err, full, hint }) {
       )}
     </div>
   )
-  if (!full) return <div className="screen">{box}</div>
-  return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24, background: 'var(--bg-canvas)' }}>{box}</div>
+  return <div className="screen">{box}</div>
 }
 
 export default class ScreenErrorBoundary extends Component {
