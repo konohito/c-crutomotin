@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { signIn, authErrorMessage } from '../lib/auth.js'
 import { portalEmailOf } from '../lib/techo.js'
-import LoginArt from '../ui/LoginArt.jsx'
 
 /* ログイン画面。Firebase Auth（メール＋パスワード）。
    - 職員: メールアドレスでログイン → 管理画面
@@ -28,42 +27,38 @@ export default function Login() {
   }
 
   return (
-    <div className="mlg mlg-split">
-      <div className="mlg-art" aria-hidden="true"><LoginArt /></div>
-      <main className="mlg-side">
-        <div className="mlg-in">
-          <p className="mlg-eyebrow">介護予防・体力測定管理</p>
-          <h1 className="mlg-name">Motion</h1>
-          <form className="mlg-form" onSubmit={submit}>
-            <label className="mlg-field">
-              <span className="mlg-label">メールアドレス または ログインID</span>
-              <input className="mlg-input" type="text" autoComplete="username" value={email}
-                onChange={(e) => setEmail(e.target.value)} autoFocus />
-            </label>
-            <label className="mlg-field">
-              <span className="mlg-label">パスワード</span>
-              <input className="mlg-input" type="password" autoComplete="current-password" value={pw}
-                onChange={(e) => setPw(e.target.value)} />
-            </label>
-            {err && (
-              <div className="mlg-err" role="alert">
-                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 2.5 18 17H2z" /><path d="M10 8v4.2M10 14.6v.2" /></svg>
-                <span>{err}</span>
-              </div>
-            )}
-            <button className="mlg-btn mlg-btn-main" type="submit" disabled={busy || !email || !pw}>
-              {busy ? 'ログイン中…' : 'ログイン'}
-            </button>
-            {/* 「?」は Tab の順が 入力欄 → ボタン → 「?」になるよう、ボタンの後ろに置く（位置は login.css） */}
-            <details className="mlg-q">
-              <summary aria-label="ログインの説明を開く"><span aria-hidden="true">?</span></summary>
-              <p className="mlg-q-pop">
-                職員はメールアドレス、利用者は発行されたログインIDでログインしてください。アカウントの発行は事務局にお問い合わせください。
-              </p>
-            </details>
-          </form>
-        </div>
-      </main>
-    </div>
+    <main className="mlg">
+      {/* 大きな名前は地に置く飾りを兼ねた見出し。入力のかたまりは右下（スマホでは名前の下）。見た目は login.css */}
+      <h1 className="mlg-giant">Motion</h1>
+      <form className="mlg-body" onSubmit={submit}>
+        <p className="mlg-cap">介護予防・体力測定管理</p>
+        <label className="mlg-field">
+          <span className="mlg-label">メールアドレス または ログインID</span>
+          <input className="mlg-input" type="text" autoComplete="username" value={email}
+            onChange={(e) => setEmail(e.target.value)} autoFocus />
+        </label>
+        <label className="mlg-field">
+          <span className="mlg-label">パスワード</span>
+          <input className="mlg-input" type="password" autoComplete="current-password" value={pw}
+            onChange={(e) => setPw(e.target.value)} />
+        </label>
+        {err && (
+          <div className="mlg-err" role="alert">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 2.5 18 17H2z" /><path d="M10 8v4.2M10 14.6v.2" /></svg>
+            <span>{err}</span>
+          </div>
+        )}
+        <button className="mlg-btn" type="submit" disabled={busy || !email || !pw}>
+          {busy ? 'ログイン中…' : 'ログイン'}
+        </button>
+        {/* 「?」は Tab の順が 入力欄 → ボタン → 「?」になるよう、ボタンの後ろに置く */}
+        <details className="mlg-q">
+          <summary aria-label="ログインの説明を開く"><span aria-hidden="true">?</span></summary>
+          <p className="mlg-q-pop">
+            職員はメールアドレス、利用者は発行されたログインIDでログインしてください。アカウントの発行は事務局にお問い合わせください。
+          </p>
+        </details>
+      </form>
+    </main>
   )
 }
