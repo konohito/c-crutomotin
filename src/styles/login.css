@@ -1,0 +1,284 @@
+/* ==========================================================================
+   Motion — ログイン前の画面（ログイン／読み込み中／権限なし）の見た目
+   - 白に近い面に、前のめりの太い斜体の名前が左から走り込む。絵・動きは無い
+   - 業務画面の CSS とぶつからないよう、すべて mlg- で始める
+   - 書体は index.html で読み込む Barlow Condensed（名前）と Zen Kaku Gothic New（本文）。
+     読み込めなくても端末の書体で読める。名前は、端末の書体ごとに幅をそろえる倍率
+     （下の @font-face の size-adjust）と幅の上限の 2 段で、入力の手前に収める
+   - 色は下の変数 1 か所。文字と地の比は 4.5:1 以上
+   ========================================================================== */
+/* 名前の書体が読み込めないときの代わり。端末の太い斜体を、Barlow Condensed とほぼ同じ幅
+   （「MOTION」で 2.6em 前後。Chrome で実測した幅から逆算）になるよう縮めて使う */
+@font-face { font-family: "mlg-fb-avenir"; font-style: italic; font-weight: 800; size-adjust: 76%;
+  src: local("Avenir Next Condensed Heavy Italic"), local("AvenirNextCondensed-HeavyItalic"); }
+@font-face { font-family: "mlg-fb-narrow"; font-style: italic; font-weight: 800; size-adjust: 79%;
+  src: local("Arial Narrow Bold Italic"), local("ArialNarrow-BoldItalic"); }
+@font-face { font-family: "mlg-fb-helv"; font-style: italic; font-weight: 800; size-adjust: 63%;
+  src: local("Helvetica Neue Bold Italic"), local("HelveticaNeue-BoldItalic"); }
+@font-face { font-family: "mlg-fb-arial"; font-style: italic; font-weight: 800; size-adjust: 65%;
+  src: local("Arial Bold Italic"), local("Arial-BoldItalicMT"); }
+@font-face { font-family: "mlg-fb-roboto"; font-style: italic; font-weight: 800; size-adjust: 64%;
+  src: local("Roboto Bold Italic"), local("Roboto-BoldItalic"); }
+
+.mlg {
+  --mlg-bg: #F5F6F7;
+  --mlg-ink: #0F1422;
+  --mlg-sub: #4B5467;
+  --mlg-line: #B9BEC9;
+  --mlg-line-in: #808697; /* 入力欄の下線。地との比 3.36（欄がどこにあるか分かる濃さ） */
+  --mlg-ac: #E0600F;
+  --mlg-btn: #0F1422;
+  --mlg-btn-off: #5A6275;
+  --mlg-btnink: #FFFFFF;
+  --mlg-alert: #9C2D1C;
+  --mlg-f-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Meiryo", sans-serif;
+  --mlg-f-name: "Barlow Condensed", "mlg-fb-avenir", "mlg-fb-narrow", "mlg-fb-helv", "mlg-fb-arial", "mlg-fb-roboto", sans-serif;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 8vh 8vw;
+  background: var(--mlg-bg);
+  color: var(--mlg-ink);
+  font-family: var(--mlg-f-body);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- 名前：画面の左から走り込み、左端で切れる ---- */
+.mlg-giant {
+  position: absolute;
+  left: -2.4vw;
+  top: 50%;
+  /* 上下に .2em の余白を足した分、-54% ではなく -52.67% で見本と同じ高さになる */
+  transform: translateY(-52.67%);
+  margin: 0;
+  padding: .2em .08em .2em 0; /* 右は斜体の傾きが箱からはみ出す分。無いと最後の字の右上が欠ける */
+  /* 幅の上限：入力のかたまりの左端（92vw - 340px）の 24px 手前まで。
+     どの書体になっても、これより右へは出ない（はみ出す分はここで切る） */
+  max-width: calc(94.4vw - 364px);
+  overflow: hidden;
+  font-family: var(--mlg-f-name);
+  font-style: italic;
+  font-weight: 800;
+  font-size: 23vw;
+  line-height: .8;
+  letter-spacing: -.01em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--mlg-ac);
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* ---- 入力のかたまり：右下 ---- */
+.mlg-body {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 340px;
+  min-width: 0;
+}
+.mlg-cap {
+  margin: 0 0 36px;
+  font-size: 13px;
+  letter-spacing: .32em;
+  color: var(--mlg-sub);
+}
+
+/* ---- 入力：下線だけ ---- */
+.mlg-field {
+  display: block;
+  margin: 0 0 26px;
+}
+.mlg-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 13px;
+  letter-spacing: .14em;
+  color: var(--mlg-sub);
+}
+.mlg .mlg-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--mlg-line-in);
+  border-radius: 0;
+  background: transparent;
+  color: var(--mlg-ink);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.7;
+  outline: 0;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.mlg .mlg-input:focus {
+  outline: 0;
+  border-radius: 0;
+  border-bottom-color: var(--mlg-ink) !important;
+  box-shadow: 0 1px 0 var(--mlg-ink);
+}
+/* 端末が覚えていた値を入れたときも、地の色と文字の色を変えない */
+.mlg .mlg-input:-webkit-autofill {
+  -webkit-text-fill-color: var(--mlg-ink);
+  caret-color: var(--mlg-ink);
+  box-shadow: 0 0 0 1000px var(--mlg-bg) inset;
+}
+.mlg .mlg-input:-webkit-autofill:focus {
+  box-shadow: 0 1px 0 var(--mlg-ink), 0 0 0 1000px var(--mlg-bg) inset;
+}
+
+/* ---- ボタン：濃紺 ---- */
+.mlg-btn {
+  display: block;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--mlg-btn);
+  color: var(--mlg-btnink);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: .3em;
+  text-indent: .3em;
+  cursor: pointer;
+  transition: opacity .2s;
+}
+.mlg-btn:hover { opacity: .86; }
+.mlg-btn:disabled {
+  cursor: default;
+  opacity: 1;
+  background: var(--mlg-btn-off); /* 押せない間は明るい灰紺。白文字との比 6.11 */
+}
+.mlg .mlg-btn:focus-visible,
+.mlg .mlg-q > summary:focus-visible {
+  outline: 2px solid var(--mlg-ink);
+  outline-offset: 3px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* ---- エラー（色だけに頼らず、印と文で） ---- */
+.mlg-err {
+  display: flex;
+  align-items: flex-start;
+  margin: -6px 0 22px;
+  color: var(--mlg-alert);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.mlg-err svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 3px 10px 0 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- 「?」の説明：ボタンの下の右端。開いた説明はその下に出る ---- */
+.mlg-q { margin: 18px 0 0; }
+.mlg-q > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px -10px auto;
+  cursor: pointer;
+  color: var(--mlg-sub);
+  font-size: 14px;
+}
+.mlg-q > summary::-webkit-details-marker { display: none; }
+.mlg-q > summary > span {
+  display: block;
+  width: 24px;
+  height: 24px;
+  line-height: 22px;
+  text-align: center;
+  border: 1px solid var(--mlg-line-in);
+  border-radius: 50%;
+}
+.mlg-q[open] > summary > span {
+  background: var(--mlg-ink);
+  border-color: var(--mlg-ink);
+  color: var(--mlg-bg);
+}
+.mlg-q-pop {
+  margin: 18px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--mlg-line);
+  color: var(--mlg-sub);
+  font-size: 14px;
+  line-height: 1.9;
+}
+
+/* ---- 読み込み中／権限なし：入力の位置に、同じ調子の文だけ ---- */
+.mlg-wait {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: .14em;
+  color: var(--mlg-ink);
+}
+.mlg-h {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: .08em;
+  line-height: 1.5;
+  color: var(--mlg-ink);
+}
+.mlg-p {
+  margin: 0 0 30px;
+  font-size: 14px;
+  line-height: 1.9;
+  color: var(--mlg-sub);
+}
+
+/* ---- 名前と入力が横に並びきらない幅：名前を上、入力を下へ ---- */
+@media (max-width: 1099px) {
+  .mlg { display: block; padding: 0 48px 48px; }
+  .mlg-giant {
+    position: relative;
+    left: -10px;
+    top: 0;
+    transform: none;
+    font-size: 232px;
+    padding: 36px 0 28px;
+    max-width: none;
+    overflow: visible;
+  }
+  .mlg-body { max-width: 380px; }
+}
+@media (max-width: 700px) {
+  .mlg { padding: 0 28px 36px; }
+  .mlg-giant { font-size: 33vw; padding: 28px 0 20px; }
+  .mlg-body { max-width: 340px; }
+}
+/* 画面の高さが足りないとき（スマホ横・キーボードが出たとき）は、名前を小さくしてボタンを近づける */
+@media (max-width: 1099px) and (max-height: 520px) {
+  .mlg-giant { font-size: 76px; padding: 18px 0 12px; }
+  .mlg-cap { margin-bottom: 18px; }
+  .mlg-field { margin-bottom: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mlg-btn { transition: none; }
+}
