@@ -259,13 +259,13 @@ if (sheets[3]) {
   const u = users.find(x => x.id === sheets[3].userId);
   sheets[3].ocrName = u.name.length > 2 ? u.name.slice(0, -1) + '?' : u.name;
   sheets[3].nameConf = 57;
-  flag(4, { type: 'name', message: '氏名の照合結果が一致しません。台帳から本人を選択してください。' });
+  flag(4, { type: 'name', message: '氏名が台帳と一致しません。台帳から本人を選択してください。' });
 }
 if (sheets[8]) {
   const v = sheets[8].fields.gripR.value;
   sheets[8].fields.gripR.conf = 41;
   sheets[8].fields.gripR.raw = String(fmt(v, 1)).replace(/\d(?=\.)/, '?');
-  flag(9, { type: 'digit', field: 'gripR', message: '数字の読み取り信頼度が低い項目があります。', candidates: [fmt(v, 1), fmt(v - 6, 1)] });
+  flag(9, { type: 'digit', field: 'gripR', message: '数字の読み取りに自信がない項目があります。', candidates: [fmt(v, 1), fmt(v - 6, 1)] });
 }
 if (sheets[12]) {
   const u = users.find(x => x.id === sheets[12].userId);
@@ -279,7 +279,7 @@ if (sheets[16]) {
   const v = sheets[16].fields.gripL.value;
   sheets[16].fields.gripL.conf = 52;
   sheets[16].fields.gripL.raw = String(Math.floor(v)) + '?';
-  flag(17, { type: 'digit', field: 'gripL', message: '数字の読み取り信頼度が低い項目があります。', candidates: [fmt(v, 1), fmt(v + 1, 1)] });
+  flag(17, { type: 'digit', field: 'gripL', message: '数字の読み取りに自信がない項目があります。', candidates: [fmt(v, 1), fmt(v + 1, 1)] });
 }
 if (sheets[20]) {
   sheets[20].fields.balL.raw = '';

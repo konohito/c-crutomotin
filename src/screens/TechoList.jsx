@@ -4,7 +4,7 @@ import { useStore } from '../store.jsx'
 import { dbEnabled, wardLabel } from '../lib/db.js'
 import { loadTecho, saveTechoProfile, addTechoLog, deleteTechoLog, issuePortalAccount, sortLogs } from '../lib/techo.js'
 import TechoBook from '../ui/techobook.jsx'
-import { Card, Select, Overline } from '../ui/kit.jsx'
+import { Card, Select, Overline, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { failText } from '../lib/errmsg.js'
 
@@ -63,13 +63,13 @@ function AccountCard({ u, onIssued }) {
               <div style={{ fontSize: 11, color: 'var(--fg-2)', marginTop: 4, lineHeight: 1.6 }}>メモして本人にお渡しください。閉じると再表示できません。</div>
             </div>
           )}
-          <div style={{ fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.7, marginTop: 10 }}>
-            発行日: <span className="t-num">{u.portal.issuedAt || '—'}</span><br />
+          <Help style={{ fontSize: 11.5, marginTop: 10 }} title="ログインの説明を見る"
+            label={<>発行日: <span className="t-num">{u.portal.issuedAt || '—'}</span></>}>
             利用者はログイン画面で「ログインID + パスワード」を入力すると、自分の手帳だけが表示されます。
             {dbEnabled()
               ? 'パスワードを忘れた場合は管理者にお知らせください（管理者が設定し直します）。'
               : '（見本のため、実際のログインアカウントは作成されていません）'}
-          </div>
+          </Help>
         </>
       ) : (
         <>
@@ -168,13 +168,12 @@ function BookScreen({ u }) {
           <AccountCard u={u} onIssued={() => set({ rev: (state.rev || 0) + 1 })} />
           <Card style={{ padding: '16px 18px' }}>
             <Overline style={{ marginBottom: 8 }}>この手帳について</Overline>
-            <div style={{ fontSize: 12, color: 'var(--fg-2)', lineHeight: 1.75 }}>
+            <Help style={{ color: 'var(--fg-2)', lineHeight: 1.75 }} label="職員はこの画面で代理入力・修正ができます">
               電子手帳には <b>目標・興味関心</b>、毎日の<b>体調チェック・活動記録</b>、
               台帳の<b>測定結果・基本チェックリスト</b>がまとまっています。<br />
-              利用者本人はログインすると自分の手帳だけを見て記録できます。
-              職員はこの画面で代理入力・修正ができます。<br />
+              利用者本人はログインすると自分の手帳だけを見て記録できます。<br />
               紙で使う場合は「印刷用の手帳」から冊子を印刷してください。
-            </div>
+            </Help>
           </Card>
         </div>
       </div>

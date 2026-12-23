@@ -334,7 +334,7 @@ export default function Analytics() {
         </div>
 
         <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 8, background: 'var(--slate-25)', border: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--fg-2)', lineHeight: 1.7 }}>
-          基本チェックリスト（25 項目）の合計点をもとに集計しています。{KCL_CRITERIA_NOTE} ※ ダミー回答による集計です。
+          基本チェックリスト（25 項目）の合計点をもとに集計しています。{KCL_CRITERIA_NOTE}{!dbEnabled() && ' ※ 見本の回答による集計です。'}
         </div>
       </Card>
     </div>

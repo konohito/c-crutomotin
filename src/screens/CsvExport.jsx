@@ -5,7 +5,7 @@ import { kclScore, kclJudgeLabel, KCL_QUESTIONS, KCL_DOMAINS } from '../data/kih
 import { wardLabel, dbEnabled } from '../lib/db.js'
 import { districtOf } from '../lib/merge.js'
 import { startEnd, measOfYear, ctypeRows, ctypeCsv, PROGRAM_GOV } from '../lib/ctype.js'
-import { Card, Select, CheckRow, Overline, Segmented } from '../ui/kit.jsx'
+import { Card, Select, CheckRow, Overline, Segmented, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 
 const distinctSort = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'))
@@ -373,7 +373,7 @@ export default function CsvExport() {
           </div>
           <div style={{ flex: 1, minWidth: 220 }}>
             <div style={{ fontSize: 15, fontWeight: 600 }}>県報告用 CSV 出力</div>
-            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 2 }}>年度と地域を指定して、指定様式の CSV を出力します（BOM 付き UTF-8 · Excel 対応）</div>
+            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 2 }}>年度と地域を指定して、指定様式の CSV を出力します（Excel でそのまま開けます）</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
@@ -383,7 +383,7 @@ export default function CsvExport() {
               { v: 'area', l: 'エリア別 最新状態（自治体・包括向け）' }, { v: 'ctype', l: 'C型 経過一覧（前後比較）' },
               { v: 'seal', l: 'シール差し込み用（ID・氏名）' }]} />
           {state.expFormat === 'gov' && (
-            <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>ファイルメーカー取込形式 — 列名・列順は提出様式と同一です</span>
+            <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>列名・列順は提出様式と同じで、変えられません</span>
           )}
           {state.expFormat === 'seal' && (
             <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>問診票に貼る ID・氏名シール用 — ID は 1 桁 = 1 列（ID 01〜ID 05）で差し込み印刷に使えます</span>
@@ -427,16 +427,12 @@ export default function CsvExport() {
           </div>
         ) : state.expFormat === 'gov' ? (
           <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>
-              列構成は提出様式で固定です（基本チェックリスト 25 問の回答 0/1 と分類 1〜8 を含む 79 列）
-            </div>
-            <div style={{ marginTop: 8 }}>
+            <div>
               <CheckRow on={!!state.expAutoComment} onClick={() => set({ expAutoComment: !state.expAutoComment })}
                 label="コメント欄が空の行に、アプリの所見文を入れる" />
-              <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, lineHeight: 1.7 }}>
-                通常は入れません（台帳に書かれたコメントだけを出します）。
-                入れると、コメントの記録が無い行に測定結果から作った所見文が入ります
-              </div>
+              <Help style={{ fontSize: 11.5, marginTop: 2 }} label="通常は入れません（台帳に書かれたコメントだけを出します）">
+                入れると、コメントの記録が無い行に測定結果から作った所見文が入ります。
+              </Help>
             </div>
           </div>
         ) : (
@@ -492,25 +488,27 @@ export default function CsvExport() {
       </Card>
 
       <Card pad>
-        <div className="t-h4">様式について</div>
+        {/* 常に出すのは題だけ。中身は（?）を押したときに出す */}
+        <Help style={{ fontSize: 12.5, lineHeight: 1.8 }} title="様式についての説明を見る" label={<span className="t-h4">様式について</span>}>
         {state.expFormat === 'gov' ? (
-          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8, marginTop: 8 }}>
-            ・列名・列順は行政提出様式（ファイルメーカー取込形式・78 列）と同一です<br />
+          <div>
+            ・列名・列順は行政提出様式（78 列）と同じです<br />
             ・「通常5m」は測定値（秒/m）を 5 m 所要秒に換算して出力します。「開眼片脚立位時間」「握力」は左右の良い方の値です<br />
             ・基本チェックリストは 25 問の回答（該当 = 1）と、分類 1〜7（領域別該当数）・分類 8（No.1〜20 の合計）を出力します<br />
             ・MNA・SWEET は未測定のため空欄です（様式上、未入力でも取り込み可能な項目）<br />
             ・測定者・訓練方法・自己訓練有無・補装具・コメント・目標・自由記載は、台帳に記録されたとおりに出します（記録が無ければ空欄）<br />
             ・「開始時」はその年度の最初の測定、「終了時」は最後の測定です。同じ年度に 2 回測った方（短期集中予防 C型 など）は両方が埋まります<br />
-            ・圏域・市町村・地区コードは台帳側の設定値です。提出先のファイルメーカー設定に合わせて調整できます<br />
-            ・BOM 付き UTF-8 のため Excel でダブルクリックしてもそのまま開けます
+            ・圏域・市町村・地区コードは台帳に設定された値です。提出先に合わせて調整できます<br />
+            ・Excel でダブルクリックしてそのまま開けます
           </div>
         ) : (
-          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8, marginTop: 8 }}>
+          <div>
             ・列構成は県の指定様式に合わせて調整できます（現在は 基本情報 + 測定 8 項目 + BMI + 総合スコア{state.expFrail ? ' + フレイル評価' : ''}{state.expInbody ? ' + SMI' : ''}）<br />
-            ・未測定の項目は空欄で出力されます（欠測扱い）<br />
-            ・BOM 付き UTF-8 のため Excel でダブルクリックしてもそのまま開けます。県のシステムが Shift_JIS 指定の場合は Excel の「名前を付けて保存」で変換してください
+            ・未測定の項目は空欄で出力されます<br />
+            ・Excel でダブルクリックしてそのまま開けます。提出先から文字コードの指定（Shift_JIS など）があるときは、Excel の「名前を付けて保存」で変換してください
           </div>
         )}
+        </Help>
       </Card>
     </div>
   )

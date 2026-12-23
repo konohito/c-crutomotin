@@ -101,7 +101,7 @@ export default function ReviewModal() {
           {/* 修正フォーム */}
           <div style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div>
-              <Overline style={{ marginBottom: 8 }}>利用者照合</Overline>
+              <Overline style={{ marginBottom: 8 }}>利用者の確認</Overline>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {nameCands.map(c => {
                   const on = state.mdUser === c.u.id
@@ -119,7 +119,7 @@ export default function ReviewModal() {
               </div>
             </div>
             <div>
-              <Overline style={{ marginBottom: 8 }}>測定値（読み取り信頼度つき）</Overline>
+              <Overline style={{ marginBottom: 8 }}>測定値（読み取りの確からしさつき）</Overline>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 14px' }}>
                 {D.SHEET_COLS.map(cid => {
                   const col = D.COLS.find(c => c.id === cid)

@@ -8,7 +8,7 @@ import { planMeasurementDeletion, deleteMeasurement } from '../lib/deletion.js'
 import { dbEnabled } from '../lib/db.js'
 import { useAuth } from '../ui/AuthGate.jsx'
 import { eraOf, jpDate } from '../lib/helpers.js'
-import { Modal, ModalHead, Select } from '../ui/kit.jsx'
+import { Modal, ModalHead, Select, Help } from '../ui/kit.jsx'
 import { kclSideList } from '../ui/kclanswers.jsx'
 import { failText } from '../lib/errmsg.js'
 
@@ -248,10 +248,10 @@ export function EditMeasModal() {
           ))}
         </div>
       )}
-      <div style={{ fontSize: 11, color: 'var(--fg-3)', padding: '0 20px', lineHeight: 1.6 }}>
+      <Help style={{ fontSize: 11, padding: '0 20px', lineHeight: 1.6 }}
+        label={asNew ? '追加した測定は、いまある測定とは別の記録として残ります' : '空欄は「未測定」として保存します'}>
         年度は評価日から自動で決まります（4 月はじまり）。BMI は身長・体重から自動計算されます。空欄は「未測定」として保存します。
-        {asNew && ' 追加した測定は、いまある測定とは別の記録として残ります。'}
-      </div>
+      </Help>
       {/* 削除は「取り消し」ではなく消す操作なので、保存ボタンから離し、開かないと押せない形にしてある。
           消す前に必ず何が消えるかを出し、控えを取ってから消す（src/lib/deletion.js）。 */}
       {!isNew && orig && dbEnabled() && (

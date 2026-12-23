@@ -135,13 +135,37 @@ console.log('== アプリ全体の受け皿 ==')
   ok(/<details/.test(eb), '英語の原文は折りたたみの中だけ')
 }
 
+console.log('== ログインの前後に出る画面は、ログイン画面と同じ枠 ==')
+{
+  const ag = strip(read('src/ui/AuthGate.jsx')), eb = strip(read('src/ui/errorboundary.jsx')), css = read('src/styles/login.css')
+  const fn = (src, name) => { const i = src.indexOf('function ' + name + '('); const j = src.indexOf('\nfunction ', i + 1); return i < 0 ? '' : src.slice(i, j < 0 ? undefined : j) }
+  for (const name of ['AuthSplash', 'LoadFailed', 'NoAccess']) {
+    const body = fn(ag, name)
+    ok(/className="mlg"/.test(body) && /className="mlg-giant"/.test(body) && /mlg-body/.test(body), `${name}: ログイン画面と同じ枠（mlg）に載っている`)
+    ok(!/style=\{\{/.test(body) && !/<img/.test(body) && !/className="card"/.test(body), `${name}: 旧い意匠（ロゴ・カード・直書きの style）が残っていない`)
+  }
+  const lf = fn(ag, 'LoadFailed')
+  ok(/台帳を読み込めませんでした/.test(lf) && /このまま入力すると保存できません/.test(lf), 'LoadFailed: 文言は変えていない')
+  ok(/onClick=\{onRetry\}>やり直す</.test(lf) && /onClick=\{\(\) => signOutUser\(\)\}>ログアウト</.test(lf), 'LoadFailed: やり直す・ログアウトの処理は変えていない')
+  ok(/\{message && /.test(lf), 'LoadFailed: 読めなかった理由を出す')
+  ok(/if \(!res\.loaded\) return <LoadFailed message=\{res\.error\} onRetry=\{\(\) => setTries\(n => n \+ 1\)\} \/>/.test(ag), '読めなかったら業務画面を出さず LoadFailed を出す')
+  const fb = fn(eb, 'Fallback')
+  ok(/if \(full\) return \(\s*<div className="mlg">/.test(fb), 'アプリ全体の受け皿: 同じ枠（mlg）')
+  ok(/window\.location\.reload\(\)\}>読み込み直す</.test(fb), 'アプリ全体の受け皿: 読み込み直すの処理は変えていない')
+  for (const c of ['.mlg-note', '.mlg-btn.mlg-btn-sub', '.mlg-more', '.mlg-p b']) ok(css.includes(c + ' ') || css.includes(c + ',') || css.includes(c + '\n'), `login.css に ${c} がある`)
+  ok(!/@keyframes|animation:/.test(css), 'login.css に動きを足していない')
+  ok(!/horizontalOrange/.test(ag), 'AuthGate: 会社ロゴを読み込んでいない')
+}
+
 console.log('== 画面の文言に作りの言葉・絵文字を出さない ==')
 {
-  const jargon = /マスタ|OCR|Firestore|Firebase|Cloud Storage|Cloud Vision|Document AI|Gemini|キュー|バックエンド|エンドポイント|\(optional\)|デモ環境|公開デモ|アーカイブ|エントリ/
+  /* ★2026-12-23 第2弾で足した語: 照合・信頼度・しきい値・同期・BOM・ファイルメーカー・ダミー・本番フロー・台形補正 */
+  const jargon = /マスタ|OCR|Firestore|Firebase|Cloud Storage|Cloud Vision|Document AI|Gemini|キュー|バックエンド|エンドポイント|\(optional\)|デモ環境|公開デモ|アーカイブ|エントリ|照合|信頼度|しきい値|同期|BOM|ファイルメーカー|ダミー|本番フロー|台形補正/
   const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2705}\u{274C}\u{2B50}\u{2B55}]/u
   /* 印刷する用紙（SheetMaker・手帳作成・結果票）は紙の体裁なので対象外 */
   const SKIP = new Set(['src/screens/SheetMaker.jsx', 'src/screens/Techo.jsx'])
-  for (const p of UI) {
+  /* lib と data の知らせ（Error の文・確認待ちの理由）も画面に出るので同じ目で見る */
+  for (const p of [...UI, ...LIB, 'src/data/engine.js']) {
     if (SKIP.has(p)) continue
     strip(read(p)).split('\n').forEach((l, i) => {
       // 画面に出る文字（日本語を含む文字列・JSX の地の文）だけを見る
