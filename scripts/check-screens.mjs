@@ -41,8 +41,8 @@ const SCREENS = {
   '手帳一覧': TechoList, '手帳作成': Techo, '利用者台帳': Roster, '重複の確認・統合': MergeScreen,
   '用紙アップロード': Mobile, '集計分析': Analytics, 'PDF 出力': PdfExport,
   'CSV 出力': CsvExport, '請求突き合わせ': Billing, '卒業証書': Certificate, '個人詳細': Detail, '職員管理': Staff,
-  /* ★2026-12-24 はじめてのログインで新しいパスワードに変える画面 */
-  'パスワードの変更（はじめてのログイン）': FirstPassword,
+  /* ★2026-12-24 初めのパスワードのまま（印付き）の職員が新しいパスワードに変える画面 */
+  'パスワードの変更（初めのパスワードのまま）': FirstPassword,
 }
 
 // DATA が無ければ同梱のデモデータ（engine の初期値）で描画する

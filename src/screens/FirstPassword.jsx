@@ -4,7 +4,7 @@ import { changeFirstPasswordOnServer } from '../lib/staffAccounts.js'
 import { FIRST_PW_MIN, pwLength } from '../lib/first-password.js'
 import { errText } from '../lib/errmsg.js'
 
-/* はじめてのログイン（初めのパスワードのまま）の職員に、16文字以上の新しいパスワードへ変えてもらう画面（2026-12-24）。
+/* 初めのパスワードのまま（パスワードの変更を求める印が付いた）職員に、16文字以上の新しいパスワードへ変えてもらう画面（2026-12-24）。
    ★ここから先へは進めない（台帳の読み込み・業務画面は、変え終えてから）。ログアウトはできる。
    ★見た目はログイン画面と同じ枠（login.css の mlg）。長い説明はヘルプ（?）に畳む。
    ★変えられたら onDone を呼ぶ（AuthGate が自分の staff を読み直して先へ進む）。 */
@@ -36,7 +36,8 @@ export default function FirstPassword({ onDone, reissued = false }) {
       <form className="mlg-body" onSubmit={submit}>
         <p className="mlg-h">新しいパスワードに変えてください</p>
         {reissued ? <p className="mlg-p" data-reissued="1">パスワードが再発行されました。</p> : null}
-        <p className="mlg-p">{reissued ? '' : 'はじめてのログインです。'}{FIRST_PW_MIN}文字以上の新しいパスワードに変えてから使えます。</p>
+        {/* ★2026-12-24 「はじめてのログインです。」は、印付けで変更を求められた人（何度もログインしている）には合わないので外した */}
+        <p className="mlg-p">{FIRST_PW_MIN}文字以上の新しいパスワードに変えてから使えます。</p>
         <label className="mlg-field">
           <span className="mlg-label">いまのパスワード</span>
           <input className="mlg-input" type="password" autoComplete="current-password" value={f.cur} onChange={upd('cur')} />
