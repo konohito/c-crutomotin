@@ -39,7 +39,7 @@ const MSG = {
 }
 export function authErrorMessage(err) {
   const code = err && err.code
-  return MSG[code] || (err && err.message) || 'ログインに失敗しました。'
+  return MSG[code] || 'ログインできませんでした。通信を確認してもう一度お試しください。'
 }
 
 export async function signIn(email, password) {

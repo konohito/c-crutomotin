@@ -32,7 +32,7 @@ export default function ReviewModal() {
       if (isNaN(n)) { bad = true; return }
       values[cid] = n
     })
-    if (bad) { showToast('数値として読めない入力があります'); return }
+    if (bad) { showToast('数値として読めない入力があります。数字で入れ直してください'); return }
     const resolved = { ...state.resolved, [sheet.no]: { values, userId: state.mdUser } }
     const nextPend = pendingSheets(state).filter(x => x.no !== sheet.no)
     setState(s => ({ ...s, resolved, mdNo: null }))
@@ -95,7 +95,7 @@ export default function ReviewModal() {
                 </div>
               </div>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 12, lineHeight: 1.6 }}>波線 = 信頼度が低い読み取り箇所。原本画像は Cloud Storage に保存されています。</div>
+            <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 12, lineHeight: 1.6 }}>波線 = 読み取りに自信がない箇所です。</div>
           </div>
 
           {/* 修正フォーム */}
@@ -110,7 +110,7 @@ export default function ReviewModal() {
                       <div className="radio-dot" style={{ width: 15, height: 15 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13, fontWeight: 600 }}>{c.u.name} <span style={{ fontWeight: 400, color: 'var(--fg-3)', fontSize: 11 }}>{c.u.kana}</span></div>
-                        <div className="t-num" style={{ fontSize: 11, color: 'var(--fg-3)' }}>ID {c.u.id} · {c.u.age}歳 · {c.u.venueName}</div>
+                        <div className="t-num" style={{ fontSize: 11, color: 'var(--fg-3)' }}>ID {c.u.id} · {c.u.age != null ? c.u.age : '—'}歳 · {c.u.venueName}</div>
                       </div>
                       <span className="t-num" style={{ fontSize: 11.5, fontWeight: 600, color: c.score >= 70 ? 'var(--success-700)' : 'var(--fg-3)' }}>一致 {c.score}%</span>
                     </div>

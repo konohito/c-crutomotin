@@ -3,6 +3,7 @@ import { useStore, allMunis, EV_KINDS } from '../store.jsx'
 import { mdw } from '../lib/helpers.js'
 import { createEvent } from '../lib/db.js'
 import { Modal, ModalHead, Select } from '../ui/kit.jsx'
+import { failText } from '../lib/errmsg.js'
 
 function Field({ label, hint, children }) {
   return (
@@ -48,7 +49,7 @@ export default function EventModal() {
       setState(s => ({ ...s, customMunis, customEvents: s.customEvents.concat([saved]), evOpen: false, calY: +m[1], calM: +m[2] }))
       showToast('予定を登録しました')
     } catch (e) {
-      showToast('予定を保存できませんでした: ' + ((e && e.message) || ''))
+      showToast(failText('予定を保存できませんでした', e))
       setBusy(false)
     }
   }
@@ -66,7 +67,7 @@ export default function EventModal() {
               options={Object.keys(EV_KINDS).map(k => ({ v: k, l: EV_KINDS[k][0] }))} style={{ height: 40, fontSize: 13.5 }} />
           </Field>
         </div>
-        <Field label="タイトル" hint="(optional)">
+        <Field label="タイトル" hint="（任意）">
           <input className="field" value={state.evTitle} onChange={(e) => set({ evTitle: e.target.value })} placeholder="例: 秋の体力測定会" />
         </Field>
         <Field label="市町村（地域）">

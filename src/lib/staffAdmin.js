@@ -3,6 +3,7 @@
    - 追加: 副 Firebase アプリで新規ユーザーを作成（現在のログインを保持したまま）→ staff 文書を作成
    最初の 1 人だけは CLI(grant-staff.mjs)で承認する。以降はこの画面から増やせる。 */
 import { dbEnabled, firebaseConfig, getFs } from './db.js'
+import { errText } from './errmsg.js'
 
 export const staffAdminEnabled = () => dbEnabled()
 
@@ -53,7 +54,7 @@ const AUTH_ERR = {
    ★副アプリでやるのは従来どおり（ログイン中の職員のセッションを奪わないため）。 */
 export async function addStaff({ email, password, name }) {
   const cfg = firebaseConfig()
-  if (!cfg) throw new Error('Firebase 未設定です')
+  if (!cfg) throw new Error('見本では使えません')
   const { initializeApp, deleteApp } = await import('firebase/app')
   const authMod = await import('firebase/auth')
   // 副アプリでユーザー作成（主アプリのログインを奪わないため）
@@ -84,7 +85,7 @@ export async function addStaff({ email, password, name }) {
       }
     } else {
       await deleteApp(sec).catch(() => {})
-      throw new Error(AUTH_ERR[e && e.code] || (e && e.message) || 'アカウント作成に失敗しました')
+      console.error('addStaff failed:', e && e.code); throw new Error(AUTH_ERR[e && e.code] || errText(e, 'アカウントを作成できませんでした。通信を確認してもう一度お試しください'))
     }
   }
   await deleteApp(sec).catch(() => {})

@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from './icons.jsx'
+import { isFailMsg } from '../lib/errmsg.js'
 
 export function Card({ children, pad = false, clickable = false, style, onClick, className = '' }) {
   return (
@@ -120,12 +121,38 @@ export function ConfirmModal({ icon = 'warn', title, body, confirmLabel = '実�
   )
 }
 
+/* うまくいかなかった知らせか。
+   以前は失敗の知らせにも緑のチェックが付いていて、ぱっと見では成功に見えた。 */
+export { isFailMsg }
+
 export function Toast({ msg }) {
   if (!msg) return null
+  const bad = isFailMsg(msg)
   return (
-    <div className="toast noprint" role="status">
-      <Icon name="check" size={16} strokeWidth={2.5} style={{ color: 'var(--success-500)', flexShrink: 0 }} />
+    <div className="toast noprint" role={bad ? 'alert' : 'status'}>
+      {bad
+        ? <Icon name="warn" size={16} strokeWidth={2} style={{ color: 'var(--warning-500, #F5A623)', flexShrink: 0 }} />
+        : <Icon name="check" size={16} strokeWidth={2.5} style={{ color: 'var(--success-500)', flexShrink: 0 }} />}
       {msg}
+    </div>
+  )
+}
+
+/* 説明の折りたたみ（?）。
+   長い説明を常に出しておくと画面が説明で埋まるので、常時は 1 行（label）までにして、
+   残りは（?）を押したときだけ出す。label を省くと（?）だけになる。 */
+export function Help({ label, children, style, title = '説明を見る' }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="noprint" style={{ fontSize: 12, color: 'var(--fg-3)', lineHeight: 1.7, ...style }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {label && <span style={{ minWidth: 0 }}>{label}</span>}
+        <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label={title} title={title}
+          style={{ border: 0, background: 'transparent', padding: 2, cursor: 'pointer', color: open ? 'var(--brand-600)' : 'var(--fg-3)', display: 'inline-grid', placeItems: 'center', flexShrink: 0 }}>
+          <Icon name="help" size={16} />
+        </button>
+      </div>
+      {open && <div style={{ marginTop: 6, background: 'var(--bg-subtle)', borderRadius: 8, padding: '8px 12px', color: 'var(--fg-2)' }}>{children}</div>}
     </div>
   )
 }

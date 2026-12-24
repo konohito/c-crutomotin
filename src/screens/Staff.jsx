@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { useStore } from '../store.jsx'
 import { useAuth } from '../ui/AuthGate.jsx'
 import { listStaff, addStaff, revokeStaff, updateStaffName } from '../lib/staffAdmin.js'
-import { Card, ConfirmModal } from '../ui/kit.jsx'
+import { Card, ConfirmModal, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
+import { errText, failText } from '../lib/errmsg.js'
 
 export default function Staff() {
   const { showToast } = useStore()
@@ -20,7 +21,7 @@ export default function Staff() {
   // 読み込みに失敗したときに「0 名」と見せない（承認済みの職員を二重に作ってしまうため）
   const reload = () => listStaff()
     .then(list => { setStaff(list); setListErr('') })
-    .catch(e => { setStaff([]); setListErr((e && e.message) || '読み込みに失敗しました') })
+    .catch(e => { setStaff([]); console.error('listStaff failed:', e && e.code); setListErr(errText(e)) })
   useEffect(() => { reload() }, [])
 
   const saveName = async () => {
@@ -31,7 +32,7 @@ export default function Staff() {
       showToast('氏名を保存しました')
       setEdit({ uid: null, name: '' })
       await reload()
-    } catch { showToast('保存に失敗しました') }
+    } catch (e) { showToast(failText('保存に失敗しました', e)) }
   }
 
   const add = async (e) => {
@@ -45,7 +46,7 @@ export default function Staff() {
       showToast(r && r.reused ? '既にあるアカウントを承認しました' : '職員を追加しました')
       setForm({ email: '', password: '', name: '' })
       await reload()
-    } catch (ex) { setErr(ex.message || '追加に失敗しました') }
+    } catch (ex) { setErr(failText('追加できませんでした', ex)) }
     setBusy(false)
   }
 
@@ -57,7 +58,7 @@ export default function Staff() {
       showToast('権限を解除しました')
       setRevTarget(null)
       await reload()
-    } catch { showToast('解除に失敗しました') }
+    } catch (e) { showToast(failText('解除に失敗しました', e)) }
     setRevBusy(false)
   }
 
@@ -97,8 +98,8 @@ export default function Staff() {
           {staff === null && <div style={{ fontSize: 12.5, color: 'var(--fg-3)', padding: '10px 0' }}>読み込み中…</div>}
           {listErr && (
             <div style={{ fontSize: 12.5, color: 'var(--danger-700)', background: 'var(--danger-50)', borderRadius: 8, padding: '8px 12px', margin: '10px 0', lineHeight: 1.7 }}>
-              職員の一覧を読み込めませんでした（0 名ではありません）。通信を確認して画面を再読み込みしてください。<br />
-              <span className="t-num" style={{ fontSize: 11, color: 'var(--fg-4)' }}>{listErr}</span>
+              職員の一覧を読み込めませんでした（0 名ではありません）。{listErr}
+              <button className="btn btn-sm" style={{ marginLeft: 8 }} onClick={reload}>やり直す</button>
             </div>
           )}
           {staff && staff.length === 0 && !listErr && <div style={{ fontSize: 12.5, color: 'var(--fg-3)', padding: '10px 0' }}>まだ承認済みの職員がいません。</div>}
@@ -132,9 +133,9 @@ export default function Staff() {
             )
           })}
         </div>
-        <div style={{ fontSize: 11, color: 'var(--fg-4)', marginTop: 12, lineHeight: 1.6 }}>
-          「解除」するとログインはできてもデータが見られなくなります（アカウント自体は Firebase に残ります）。もう一度使っていただくときは、上の「職員を追加」に<b>同じメールアドレスと、その方のいまのパスワード</b>を入れてください。パスワードが分からないときは Firebase コンソール → Authentication からリセットできます。
-        </div>
+        <Help style={{ marginTop: 12 }} label="「解除」すると、ログインはできてもデータが見られなくなります。">
+          アカウントそのものは残ります。もう一度使っていただくときは、上の「職員を追加」に<b>同じメールアドレスと、その方のいまのパスワード</b>を入れてください。パスワードが分からないときは、管理者にお知らせください（管理者が設定し直します）。
+        </Help>
       </Card>
 
       {revTarget && (

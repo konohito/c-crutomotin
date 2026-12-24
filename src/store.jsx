@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import D from './data/engine.js'
-import { csvSplit, parseBirthYear } from './lib/helpers.js'
+import { csvSplit } from './lib/helpers.js'
 import { dbEnabled } from './lib/db.js'
-import { createUserDoc, saveUserFields, saveMeasurement, saveInbody, measKey } from './lib/realdata.js'
+import { createUserDoc, createUserWithNewId, saveUserFields, saveMeasurement, saveInbody, measKey } from './lib/realdata.js'
+import { failText, isFailMsg } from './lib/errmsg.js'
 
 // 読み取り設定（プロトタイプの props 相当）
 export const CONF_THRESHOLD = 80  // 信頼度しきい値(%)
@@ -42,6 +43,7 @@ const initialState = {
   calY: D.jstNow().getFullYear(), calM: D.jstNow().getMonth() + 1,
   evOpen: false, evDate: '', evKind: 'meas', evTitle: '', evVenue: '', evMuni: 'sakuragawa', evTime: '',
   customMunis: [], evNewMuni: '', evNewRegion: '', evStaff: [],
+  eventsErr: false,   // 予定を読めなかった（0 件と見分ける）
   // 承認済み職員（測定者の選択肢）と、古いIDの対応表。どちらも Firestore から読む
   staffList: [], legacyExaminers: {},
   // 本番(実データ)ではダミーのサンプル予定は出さない
@@ -57,7 +59,7 @@ const initialState = {
   expYear: D.CUR, expScope: 'all', expWard: 'all', expMeasuredOnly: true, expFrail: true, expInbody: true, expKcl: true, expFormat: 'std', expAutoComment: false,
   // メモ / CSV / 新規登録
   memos: {}, memoDraft: '', csvMuni: 'sakuragawa', csvDrag: false,
-  regOpen: false, regName: '', regKana: '', regBirth: '', regSex: 'F', regMuni: 'sakuragawa', regWard: '', regCare: '', regPhone: '', regError: '',
+  regOpen: false, regName: '', regKana: '', regBirth: '', regSex: '', regMuni: 'sakuragawa', regWard: '', regCare: '', regPhone: '', regError: '',
   toast: null,
   // グラフの年表示（era=令和 / west=西暦）
   yearFmt: 'era',
@@ -98,7 +100,9 @@ export function StoreProvider({ children, initial }) {
   const showToast = useCallback((msg) => {
     clearTimeout(timers.current.toast)
     setState(s => ({ ...s, toast: msg }))
-    timers.current.toast = setTimeout(() => setState(s => ({ ...s, toast: null })), 2800)
+    /* 失敗の知らせは理由が続くので長めに出す（2.8 秒では読み切れない）。判定は errmsg.js の 1 か所 */
+    const bad = isFailMsg(msg)
+    timers.current.toast = setTimeout(() => setState(s => ({ ...s, toast: null })), bad ? 7000 : 2800)
   }, [])
 
   const value = useMemo(() => ({ state, set, setState, showToast, timers }), [state, set, showToast])
@@ -262,6 +266,7 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
   const mu = D.MUNIS.find(x => x.id === state.csvMuni) || D.MUNIS[0]
   const live = dbEnabled()
   let added = 0, updated = 0, measN = 0, failedUser = 0, failedMeas = 0
+  const takenIds = [] // ID がもう台帳に在って書かなかった行（画面の名簿に出ていない方の ID）
   for (const line of lines.slice(1)) {
     const c = csvSplit(line)
     const val = (i) => (i >= 0 && i < c.length ? String(c[i]).trim() : '')
@@ -270,14 +275,16 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
     const id = val(iId).replace(/[^\d]/g, '')
     let u = (id && D.users.find(x => x.id === id)) || D.users.find(x => x.name.replace(/[\s　]/g, '') === name)
     const sexRaw = val(iSex)
-    const sex = /女|F/i.test(sexRaw) ? 'F' : (/男|M/i.test(sexRaw) ? 'M' : 'F')
+    // 性別が書いていない行は空のまま取り込む（女と決めつけない）
+    const sex = /女|F/i.test(sexRaw) ? 'F' : (/男|M/i.test(sexRaw) ? 'M' : '')
     let isNewRow = false
     if (!u) {
       const code = mu.venues[0][0]
-      const by = parseBirthYear(val(iBirth))
+      // 生年月日が読めない行は空のまま取り込む（1950 年で埋めない）
+      const by = D.birthYearOf(val(iBirth))
       u = {
-        id: id || D.newUserId(code), name, kana: val(iKana) || '', sex,
-        sexLabel: sex === 'M' ? '男' : '女', birth: by, birthDate: val(iBirth) || '—', age: D.CUR - by,
+        id: id || '', name, kana: val(iKana) || '', sex,
+        sexLabel: D.sexLabelOf(sex), birth: by, birthDate: val(iBirth) || '', age: by ? D.CUR - by : null,
         muni: mu.id, muniName: mu.name, region: mu.region, venueCode: code, venueName: mu.venues[0][1],
         phone: val(iTel), joined: D.CUR, isNew: true, theta: 0, meas: {}, inbody: {}, kcl: {},
       }
@@ -287,7 +294,10 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
     // （画面にだけ出て翌日に消える、という状態を作らないため）。
     try {
       if (isNewRow) {
-        if (live) await createUserDoc(u)
+        /* ID が書いていない行は、保存と同時に採番する（同時に登録している別の端末と
+           同じ番号にならないように）。ID が書いてある行は、その ID のまま保存する。 */
+        if (u.id) { if (live) await createUserDoc(u) }
+        else await createUserWithNewId(u, u.venueCode)
         D.users.push(u); added++
       } else {
         if (val(iTel) && val(iTel) !== u.phone) {
@@ -297,8 +307,9 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
         updated++
       }
     } catch (e) {
-      console.error('利用者の保存に失敗:', u.id, e)
-      failedUser++
+      console.error('利用者の保存に失敗:', e && e.code)
+      if (e && e.idTaken) takenIds.push(u.id)
+      else failedUser++
       continue
     }
     const num = (i) => { const sv = val(i).replace(/[^\d.\-]/g, ''); if (!sv) return null; const n = parseFloat(sv); return isNaN(n) ? null : n }
@@ -321,10 +332,9 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
            これをやると開始時の記録が消える。 */
         if (live) await saveMeasurement(u.id, D.CUR, v, D.TODAY, measKey(u.id, D.TODAY, D.CUR))
         else {
-          const bmi = height && weight ? Math.round((weight / Math.pow(height / 100, 2)) * 10) / 10 : 22
-          const vv = { ...v, bmi }
-          const ax = D.axesOf(u.sex, vv)
-          u.meas[D.CUR] = { values: vv, axes: ax, total: Math.round(((ax.walk + ax.balance + ax.grip + ax.mobility + ax.body) / 25) * 100), date: D.TODAY }
+          // 身長か体重が無ければ BMI は空のまま（22 で埋めない）。採点は score.js の 1 か所
+          const sc = D.scoreOf(u, v)
+          u.meas[D.CUR] = { values: sc.values, axes: sc.axes, total: sc.total, date: D.TODAY }
           D.ensureKcl(u, D.CUR, D.TODAY)
         }
         measN++
@@ -336,8 +346,12 @@ export async function importCsvText({ text, fname, state, set, showToast }) {
   }
   set(s => ({ screen: 'ros', rosStatus: 'all', rosRegion: 'all', rosMuni: 'all', rosSort: 'id', rosPage: 0, rev: s.rev + 1 }))
   const ng = failedUser + failedMeas
+  const takenNote = takenIds.length
+    ? `　※ 参加者 ID がすでに台帳にある ${takenIds.length} 行は書き込んでいません（ID ${takenIds.slice(0, 5).join('・')}${takenIds.length > 5 ? ' ほか' : ''}）。ファイルの ID を確かめてください`
+    : ''
   showToast('「' + fname + '」から ' + (added + updated) + ' 名を台帳に保存しました（新規 ' + added + ' / 測定結果 ' + measN + ' 件）'
-    + (ng ? '　※ ' + ng + ' 件は保存できませんでした（利用者 ' + failedUser + ' / 測定 ' + failedMeas + '）。内容と通信を確認してやり直してください' : ''))
+    + (ng ? '　※ ' + ng + ' 件は保存できませんでした（利用者 ' + failedUser + ' / 測定 ' + failedMeas + '）。内容と通信を確認してやり直してください' : '')
+    + takenNote)
 }
 
 export function readCsvFile({ file, state, set, showToast }) {
@@ -353,7 +367,7 @@ export function readCsvFile({ file, state, set, showToast }) {
     showToast('「' + fname + '」を取り込んでいます…')
     // 取り込みは 1 件ずつ台帳へ保存する。途中で落ちても必ず画面に出す（黙って終わらせない）
     importCsvText({ text, fname, state, set, showToast })
-      .catch((e) => { console.error('CSV 取り込みに失敗:', e); showToast('取り込みに失敗しました: ' + ((e && e.message) || e)) })
+      .catch((e) => { console.error('CSV 取り込みに失敗:', e); showToast(failText('取り込みに失敗しました', e)) })
   }
   reader.readAsArrayBuffer(file)
 }

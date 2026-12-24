@@ -1,7 +1,35 @@
 import { Component } from 'react'
 
-/* 画面の描画中にエラーが起きたとき、真っ白なページにせず原因を表示する受け皿。
-   本番でしか通らない経路の不具合でも、現場で「何が起きたか」が分かるようにする。 */
+/* 画面の描画中にエラーが起きたとき、真っ白なページにしない受け皿。
+
+   2 段ある:
+   ・ScreenErrorBoundary … 1 画面ぶん。左のメニューは生きているので、他の画面へ移れる
+   ・AppErrorBoundary    … アプリ全体（main.jsx で一番外側に置く）。
+       画面の外側（メニュー・ヘッダー・入力の小窓・ログイン・電子手帳）で落ちると
+       ScreenErrorBoundary では受けられず、真っ白になっていた。
+
+   出す文言は「この画面を表示できませんでした」と「読み込み直す」。
+   英語のエラー文は常には出さない（「くわしく」を開いたときだけ。問い合わせのときに要る）。 */
+
+function Fallback({ err, full, hint }) {
+  const msg = (err && err.message) || String(err || '')
+  const box = (
+    <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--danger-500)', borderRadius: 12, padding: '22px 24px', maxWidth: 560, width: '100%' }}>
+      <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--danger-700)' }}>この画面を表示できませんでした</div>
+      <div style={{ fontSize: 13, color: 'var(--fg-2)', marginTop: 8, lineHeight: 1.7 }}>{hint}</div>
+      <button className="btn btn-primary" style={{ marginTop: 14 }} onClick={() => window.location.reload()}>読み込み直す</button>
+      {msg && (
+        <details style={{ marginTop: 12 }}>
+          <summary style={{ fontSize: 12, color: 'var(--fg-3)', cursor: 'pointer' }}>くわしく（問い合わせのときにお知らせください）</summary>
+          <pre style={{ marginTop: 8, fontSize: 12, color: 'var(--fg-2)', background: 'var(--bg-subtle)', borderRadius: 8, padding: '10px 12px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{msg}</pre>
+        </details>
+      )}
+    </div>
+  )
+  if (!full) return <div className="screen">{box}</div>
+  return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24, background: 'var(--bg-canvas)' }}>{box}</div>
+}
+
 export default class ScreenErrorBoundary extends Component {
   constructor(props) {
     super(props)
@@ -23,19 +51,26 @@ export default class ScreenErrorBoundary extends Component {
 
   render() {
     if (!this.state.err) return this.props.children
-    const msg = (this.state.err && this.state.err.message) || String(this.state.err)
-    return (
-      <div className="screen">
-        <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--danger-500)', borderRadius: 12, padding: '22px 24px', maxWidth: 720 }}>
-          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--danger-700)' }}>この画面の表示中にエラーが発生しました</div>
-          <div style={{ fontSize: 13, color: 'var(--fg-2)', marginTop: 8, lineHeight: 1.7 }}>
-            他の画面は引き続き使えます。左のメニューから別の画面に切り替えるか、ページを再読み込みしてください。<br />
-            解消しない場合は、下のメッセージをそのままお知らせください。
-          </div>
-          <pre style={{ marginTop: 12, fontSize: 12, color: 'var(--fg-2)', background: 'var(--bg-subtle)', borderRadius: 8, padding: '10px 12px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{msg}</pre>
-          <button className="btn btn-outline" style={{ marginTop: 12 }} onClick={() => window.location.reload()}>ページを再読み込み</button>
-        </div>
-      </div>
-    )
+    return <Fallback err={this.state.err} hint="左のメニューから別の画面には移れます。直らないときは「読み込み直す」を押してください。" />
+  }
+}
+
+export class AppErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { err: null }
+  }
+
+  static getDerivedStateFromError(err) {
+    return { err }
+  }
+
+  componentDidCatch(err, info) {
+    console.error('app render error:', err, info)
+  }
+
+  render() {
+    if (!this.state.err) return this.props.children
+    return <Fallback full err={this.state.err} hint="「読み込み直す」を押してください。保存が済んだ内容は消えません。" />
   }
 }

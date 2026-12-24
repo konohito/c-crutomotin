@@ -2,7 +2,7 @@ import { useState } from 'react'
 import D from '../data/engine.js'
 import { useStore, memosFor } from '../store.jsx'
 import { deltaOf, eraOf, fmtD, radarGeo, colsPlus, itemAvg, autoLines, muniBmiAvg, frailtyOf, FRAIL_LEVELS, seriesOf, measAxisLabel } from '../lib/helpers.js'
-import { kclScore, kclLevel, KCL_LEVELS, KCL_DOMAINS } from '../data/kihon.js'
+import { kclScore, kclLevel, kclUndecidedText, KCL_LEVELS, KCL_DOMAINS } from '../data/kihon.js'
 import { realDataEnabled, addUserMemo } from '../lib/realdata.js'
 import { planUserDeletion, deleteUser } from '../lib/deletion.js'
 import { wardLabel } from '../lib/db.js'
@@ -10,6 +10,7 @@ import { useAuth } from '../ui/AuthGate.jsx'
 import { useChartWidth, ChartDots, YearFmtSwitch, yearLabel, AxisFrame } from '../ui/chart.jsx'
 import { Card, Select } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
+import { failText } from '../lib/errmsg.js'
 
 function LegendSwatch({ kind, color, label }) {
   return (
@@ -104,7 +105,10 @@ export default function Detail() {
   const ibLast = ibYears.length ? u.inbody[ibYears[ibYears.length - 1]] : null
   const ibPrev = ibYears.length > 1 ? u.inbody[ibYears[ibYears.length - 2]] : null
   const ibLastY = ibYears.length ? ibYears[ibYears.length - 1] : null
-  const smiCut = u.sex === 'M' ? 7.0 : 5.7
+  // SMI の基準は男女で違う。性別が入っていない人には基準を当てない（女性の基準で決めつけない）
+  const smiCut = u.sex === 'M' ? 7.0 : u.sex === 'F' ? 5.7 : null
+  const scoreNote = D.scoreBlock(u)
+  const missLast = last ? g.missing(last.axes) : []
 
   const memos = memosFor(state, u)
   const [memoBusy, setMemoBusy] = useState(false)
@@ -114,7 +118,7 @@ export default function Detail() {
     const t = state.memoDraft.trim()
     if (!t || memoBusy) return
     // 投稿者名と日付は本番ではログイン職員・実際の今日を使う
-    const byName = authOn ? ((staffProfile && staffProfile.name) || '職員') : '相馬'
+    const byName = authOn ? ((staffProfile && staffProfile.name) || '職員') : '職員'
     const today = authOn ? new Date().toLocaleDateString('sv-SE').replace(/-/g, '/') : D.TODAY
     setMemoBusy(true)
     try {
@@ -124,7 +128,7 @@ export default function Detail() {
       showToast('気づきを登録しました')
     } catch (e) {
       // 入力は消さない（打ち直しにならないように）
-      showToast('気づきを保存できませんでした: ' + ((e && e.message) || ''))
+      showToast(failText('気づきを保存できませんでした', e))
     }
     setMemoBusy(false)
   }
@@ -158,13 +162,18 @@ export default function Detail() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
             <span className="chip t-num" style={{ height: 22, fontSize: 11.5 }}>ID {u.id}</span>
-            <span className="chip" style={{ height: 22, fontSize: 11.5 }}><span className="t-num">{u.age}</span> 歳 · {u.sexLabel}</span>
+            <span className="chip" style={{ height: 22, fontSize: 11.5 }}>{u.age != null ? <><span className="t-num">{u.age}</span> 歳</> : '年齢 — 生年月日を入れてください'} · {u.sexLabel || '性別 未選択'}</span>
             <span className="chip" style={{ height: 22, fontSize: 11.5 }}>{u.muniName} · {u.venueName}</span>
             {/* 測定「回」数は測定日ごとの件数（同じ年度に 2 回測れば 2 回と数える） */}
             <span className="chip" style={{ height: 22, fontSize: 11.5, background: 'var(--brand-50)', color: 'var(--brand-700)' }}>測定 <span className="t-num" style={{ margin: '0 3px' }}>{sr.length}</span> 回</span>
             {frail && (
               <span className="chip" title={'該当: ' + (frail.hitShorts.join('・') || 'なし')} style={{ height: 22, fontSize: 11.5, background: fl.bg, color: fl.fg, fontWeight: 600 }}>
                 {fl.label} <span className="t-num" style={{ marginLeft: 3 }}>{frail.n}/5</span>
+              </span>
+            )}
+            {kcl && kcl.target === null && (
+              <span className="chip" title={kcl.unanswered.length ? '未回答の設問: No.' + kcl.unanswered.join('・') : kclUndecidedText(kcl)} style={{ height: 22, fontSize: 11.5, background: 'var(--warning-50)', color: 'var(--warning-700)', fontWeight: 600 }}>
+                {kcl.unanswered.length ? '問診 未回答があります' : '問診 No.12 を判定できません'}
               </span>
             )}
             {kcl && kcl.target && (
@@ -178,10 +187,11 @@ export default function Detail() {
           <div style={{ textAlign: 'right' }}>
             <div className="t-overline">最新の総合スコア</div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, justifyContent: 'flex-end' }}>
-              <span className="t-num" style={{ fontSize: 30, fontWeight: 700, color: 'var(--brand-600)' }}>{last ? last.total : '—'}</span>
+              <span className="t-num" style={{ fontSize: 30, fontWeight: 700, color: 'var(--brand-600)' }}>{last && last.total != null ? last.total : '—'}</span>
               <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>/100</span>
               <span className="t-num" style={{ fontSize: 12.5, fontWeight: 600, color: td.fg }}>{td.txt}</span>
             </div>
+            {last && last.total == null && scoreNote && <div style={{ fontSize: 12, color: 'var(--warning-700)' }}>{scoreNote}</div>}
           </div>
           {canEdit && (
             <button className="btn btn-outline" onClick={() => set({ editUser: u.id })} title="基本情報を編集">
@@ -274,7 +284,7 @@ export default function Detail() {
                       {h.review && <span title="要確認（年度間で値が食い違います）" style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--warning-700)', background: 'var(--warning-50)', borderRadius: 999, padding: '0 6px' }}>要確認</span>}
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <span className="t-num" style={{ fontSize: 13, fontWeight: 600 }}>{h.total}</span>
+                      <span className="t-num" style={{ fontSize: 13, fontWeight: 600 }}>{h.total != null ? h.total : '—'}</span>
                       <span style={{ fontSize: 10, color: 'var(--fg-4)' }}> {h.suffix}</span>
                     </div>
                     <div style={{ textAlign: 'right' }}>
@@ -371,6 +381,8 @@ export default function Detail() {
                       <span style={{ fontWeight: 700, color: 'var(--danger-700)' }}>事業対象者に該当</span><br />
                       <span style={{ color: 'var(--fg-3)', fontSize: 11.5 }}>{kcl.reasons.map(r => r.label).join(' / ')}</span>
                     </div>
+                  ) : kcl.target === null ? (
+                    <div style={{ fontSize: 12.5, color: 'var(--warning-700)' }}>{kclUndecidedText(kcl)}。事業対象者の判定はまだ決められません</div>
                   ) : (
                     <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>事業対象者の該当基準には当てはまりません</div>
                   )}
@@ -457,11 +469,13 @@ export default function Detail() {
                   <g key={i}>
                     <line x1="130" y1="112" x2={ax.x2} y2={ax.y2} stroke="var(--slate-900)" strokeWidth="0.8" />
                     <text x={ax.lx} y={ax.ly} textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--slate-700)">{ax.label}</text>
+                    {missLast.includes(i) && <text x={ax.lx} y={+ax.ly + 10} textAnchor="middle" fontSize="9" fill="var(--slate-500)">未測定</text>}
                   </g>
                 ))}
                 {muniAgg.count > 0 && <polygon points={g.poly(muniAgg.axes)} fill="none" stroke="var(--info-500)" strokeWidth="1.5" strokeDasharray="3 3" />}
                 {prev && <polygon points={g.poly(prev.axes)} fill="none" stroke="var(--slate-400)" strokeWidth="1.5" strokeDasharray="5 3" />}
                 {last && <polygon points={g.poly(last.axes)} fill="rgba(242,106,31,0.14)" stroke="var(--brand-500)" strokeWidth="2" strokeLinejoin="round" />}
+                {last && missLast.length > 0 && g.verts(last.axes).map(v => <circle key={v.i} cx={v.x} cy={v.y} r="3" fill="var(--brand-500)" />)}
               </svg>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 6 }}>
                 <LegendSwatch kind="line" color="var(--brand-500)" label="今回" />
@@ -547,7 +561,7 @@ function DeleteUserPanel({ u }) {
   const openPanel = async () => {
     setOpen(true); setPlan(null)
     try { setPlan(await planUserDeletion(u.id)) }
-    catch (e) { showToast('確認に失敗しました: ' + (e.message || '')) }
+    catch (e) { showToast(failText('確認に失敗しました', e)) }
   }
   const run = async () => {
     setBusy(true)
@@ -555,7 +569,7 @@ function DeleteUserPanel({ u }) {
       const r = await deleteUser(u.id, { by: (user && user.uid) || null, byName, reason: reason.trim() || null })
       showToast(`${u.name} さんを削除しました（測定 ${r.measurementCount} 件も一緒に削除）`)
       set({ screen: 'ros', rev: Date.now() })
-    } catch (e) { showToast('削除に失敗しました: ' + (e.message || '')); setBusy(false) }
+    } catch (e) { showToast(failText('削除に失敗しました', e)); setBusy(false) }
   }
   const nameOk = typed.replace(/[\s　]/g, '') === String(u.name || '').replace(/[\s　]/g, '')
 

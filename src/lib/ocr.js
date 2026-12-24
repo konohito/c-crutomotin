@@ -36,7 +36,7 @@ export function matchUser(rec) {
 
 // 1 枚の記録用紙画像を認識 → engine の sheet と同じ形のオブジェクトを返す
 export async function recognizeSheet(file, opts = {}) {
-  if (!ocrEnabled()) throw new Error('OCR エンドポイントが未設定です（VITE_OCR_ENDPOINT）')
+  if (!ocrEnabled()) throw new Error('読み取りの準備ができていません。管理者にお知らせください')
   const imageBase64 = await fileToBase64(file)
   /* ★2026-10-22 読み取りの入口を職員限定にしたので、ログイン情報を必ず送る。
        送らないと 401 で断られる（以前は誰でも呼べた）。 */
@@ -53,7 +53,13 @@ export async function recognizeSheet(file, opts = {}) {
   })
   let payload
   try { payload = await res.json() } catch { payload = {} }
-  if (!res.ok || !payload.ok) throw new Error(payload.error || `認識に失敗しました (HTTP ${res.status})`)
+  if (!res.ok || !payload.ok) {
+    // サーバーの英語の文言は画面に出さない（console に残す）
+    console.error('recognizeSheet failed:', res.status, payload && payload.error)
+    throw new Error(res.status === 401 || res.status === 403
+      ? '読み取りの権限がありません。ログインし直してからもう一度お試しください'
+      : '用紙を読み取れませんでした。もう一度お試しください')
+  }
 
   const rec = payload.sheet || {}
   const u = matchUser(rec)

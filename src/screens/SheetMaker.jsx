@@ -505,7 +505,7 @@ export default function SheetMaker() {
     uid: u ? u.id : '', uidDigits: u ? digitsOf(u.id) : ['', '', '', '', ''],
     strip: u ? stripOf(u.id) : Array.from({ length: 20 }, () => 'transparent'),
     name: u ? u.name : '', kana: u ? u.kana : '',
-    birth: u ? u.birthDate : '', age: u ? String(u.age) : '', sex: u ? u.sexLabel : '',
+    birth: u ? u.birthDate : '', age: u && u.age != null ? String(u.age) : '', sex: u ? u.sexLabel : '',
     ward: u ? (u.venueName || '') : '',
     muniVenue: (muni || '') + (venue ? ' · ' + venue : ''), dateLabel: dateLabel || '　　　/　　/　　',
     rows: sheetRowsFor(),

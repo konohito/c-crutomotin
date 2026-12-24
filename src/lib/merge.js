@@ -211,7 +211,7 @@ const mergeId = (keepId, loseId) => `${keepId}_${loseId}_${Date.now()}`
    順番が命: ①測定の付け替え → ②件数の確認 → ③残す側の更新 → ④アーカイブ → ⑤記録。
    ②で 1 件でも残っていたら中断し、アーカイブしない（消す側に測定が取り残されるのを防ぐ）。 */
 export async function mergeUsers({ keepId, loseId, by = '' }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です（公開デモでは統合できません）')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   if (keepId === loseId) throw new Error('同じ利用者は統合できません')
   const plan = mergePlan(keepId, loseId)
   if (!plan) throw new Error('利用者が見つかりません')
@@ -320,7 +320,7 @@ function applyMergeInMemory(plan, moved, history, by) {
 
 /* 統合を元に戻す。測定の userId を書き戻し、アーカイブを解除する。 */
 export async function undoMerge(log) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   if (!log || log.status !== 'merged') throw new Error('この統合はすでに取り消されています')
   const { fs, db } = await getFs()
   for (const m of (log.moved || [])) {
@@ -398,7 +398,7 @@ export function wardIssues(users = D.users) {
      'moved'  … 別の地区へ移った。過去の測定は前の地区のまま提出する（履歴に測定日つきで残す）
    利用者も測定も削除しない。記録（merges, kind:'ward'）からいつでも元に戻せる。 */
 export async function applyWardChange({ fromWards, toWard, muniName, muni, region, mode = 'rename', by = '' }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です（公開デモでは実行できません）')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const targets = D.users.filter(u => (fromWards || []).includes(u.venueName || ''))
   if (!targets.length) throw new Error('対象の利用者がいません')
   const { fs, db } = await getFs()
@@ -448,7 +448,7 @@ export async function applyWardChange({ fromWards, toWard, muniName, muni, regio
 
 /* 地区の統合・改称を元に戻す。 */
 export async function undoWardChange(log) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   if (!log || log.status !== 'merged') throw new Error('この操作はすでに取り消されています')
   const { fs, db } = await getFs()
   for (const c of (log.changes || [])) {
@@ -469,7 +469,7 @@ export async function undoWardChange(log) {
    その前に測定側へ印を移しておく必要がある（印を移さずに地区名を変えると情報が消える）。
    利用者ではなく測定に持たせるのは、同じ方が自治体依頼と C型 の両方を受けうるため。 */
 export async function setMeasurementProgram({ userIds, program = 'cType', by = '', note = '' }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const { fs, db } = await getFs()
   const id = `program_${Date.now()}`
   const changes = []
@@ -495,7 +495,7 @@ export async function setMeasurementProgram({ userIds, program = 'cType', by = '
 }
 
 export async function undoMeasurementProgram(log) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では使えません')
   if (!log || log.status !== 'merged') throw new Error('この操作はすでに取り消されています')
   const { fs, db } = await getFs()
   for (const c of (log.changes || [])) {

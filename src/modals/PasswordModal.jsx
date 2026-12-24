@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useStore } from '../store.jsx'
 import { changePassword } from '../lib/auth.js'
 import { Modal, ModalHead } from '../ui/kit.jsx'
+import { errText } from '../lib/errmsg.js'
 
 // 本人のパスワード変更（サイドバーの鍵アイコンから）。
 // 初期パスワードでログインした職員が、自分の好きなパスワードに変えられる。
@@ -20,7 +21,7 @@ export default function PasswordModal() {
       await changePassword(f.cur, f.next)
       showToast('パスワードを変更しました')
       close()
-    } catch (e) { setErr(e.message || '変更に失敗しました。'); setBusy(false) }
+    } catch (e) { setErr(errText(e, '変更できませんでした。通信を確認してもう一度お試しください')); setBusy(false) }
   }
   return (
     <Modal onClose={close} width={400}>

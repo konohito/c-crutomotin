@@ -3,6 +3,7 @@ import { authEnabled, watchAuth, signOutUser } from '../lib/auth.js'
 import { loadRealData } from '../lib/realdata.js'
 import { loadPortalData } from '../lib/techo.js'
 import { getStaffProfile } from '../lib/staffAdmin.js'
+import { errText } from '../lib/errmsg.js'
 import Login from '../screens/Login.jsx'
 import Portal from '../screens/Portal.jsx'
 import { horizontalOrange } from './logos'
@@ -33,7 +34,7 @@ function LoadFailed({ message, onRetry }) {
         <div className="card" style={{ padding: '24px 26px' }}>
           <div style={{ fontSize: 16, fontWeight: 700 }}>台帳を読み込めませんでした</div>
           <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 8, lineHeight: 1.7 }}>
-            通信が不安定か、一時的にサーバーへつながらない可能性があります。<br />
+            通信が不安定か、一時的につながらない可能性があります。<br />
             <b>このまま入力すると保存できません。</b>電波の良い場所で「やり直す」を押してください。
           </div>
           {message && (
@@ -79,7 +80,7 @@ function RealDataBoot({ user, children }) {
     let alive = true
     setRes(null)
     loadRealData()
-      .catch((e) => ({ loaded: false, error: (e && e.message) || String(e) }))
+      .catch((e) => { console.error('loadRealData failed:', e); return { loaded: false, error: errText(e) } })
       .then((r) => { if (alive) setRes(r || { loaded: false, error: '読み込みに失敗しました' }) })
     return () => { alive = false }
   }, [tries])

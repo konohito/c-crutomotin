@@ -32,7 +32,8 @@ export default function Dashboard() {
   const done = D.users.filter(u => u.meas[cur]).length
   const newN = D.users.filter(u => u.joined === cur).length
   const pend = pendingSheets(state)
-  const ages = D.users.map(u => u.age)
+  // 生年月日が入っていない人は平均年齢に入れない（0 歳として混ぜない）
+  const ages = D.users.map(u => u.age).filter(a => typeof a === 'number' && !isNaN(a))
   const statAge = Math.round((ages.reduce((a, b) => a + b, 0) / Math.max(1, ages.length)) * 10) / 10
   const statFRate = Math.round((D.users.filter(u => u.sex === 'F').length / Math.max(1, D.users.length)) * 100)
   const statOld = D.users.filter(u => u.age >= 85).length
@@ -48,7 +49,8 @@ export default function Dashboard() {
   const smiPrevY = D.YEARS.filter(y => y < cur).sort((a, b) => b - a)[0]
   const ibStats = (users) => {
     const su = users.filter(u => u.inbody && u.inbody[cur] && u.inbody[cur].smi != null)
-    const low = su.filter(u => u.inbody[cur].smi < smiCutOf(u.sex)).length
+    // 基準は男女で違うので、性別が入っていない人は「基準値未満」に数えない
+    const low = su.filter(u => (u.sex === 'M' || u.sex === 'F') && u.inbody[cur].smi < smiCutOf(u.sex)).length
     const pair = smiPrevY != null ? su.filter(u => u.inbody[smiPrevY] && u.inbody[smiPrevY].smi != null) : []
     const down = pair.filter(u => u.inbody[cur].smi < u.inbody[smiPrevY].smi).length
     const up = pair.filter(u => u.inbody[cur].smi > u.inbody[smiPrevY].smi).length

@@ -18,6 +18,7 @@
    戻すときは Admin SDK（管理者の作業）で行う。手順は docs/削除と復元.md を参照。 */
 import D from '../data/engine.js'
 import { dbEnabled, getFs } from './db.js'
+import { errText } from './errmsg.js'
 
 const nowIso = () => new Date().toISOString()
 const rid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -101,7 +102,7 @@ async function writeLog(fs, db, entry) {
 /* 利用者 1 名を、ぶら下がるもの一式と一緒に消す。
    by / byName は操作した職員。reason は現場が入れた理由（任意）。 */
 export async function deleteUser(userId, { by, byName, reason } = {}) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では削除できません')
   const plan = await planUserDeletion(userId)
   if (!plan.ok) throw new Error('この利用者は台帳に見つかりません')
   const { fs, db } = await getFs()
@@ -114,10 +115,11 @@ export async function deleteUser(userId, { by, byName, reason } = {}) {
   const techoSnap = await fs.getDoc(fs.doc(db, 'techo', userId))
   let techoLogs = []
   if (techoSnap.exists()) {
-    try {
-      const ls = await fs.getDocs(fs.collection(db, 'techo', userId, 'logs'))
-      techoLogs = ls.docs.map(s => ({ _id: s.id, ...s.data() }))
-    } catch { /* 読めなければ空 */ }
+    /* 読めなければここで止める（何も消さない）。
+       以前は読めないと「記録なし」として進み、手帳の記録だけ控えにも入らず、
+       消されもせずに持ち主のいないまま残っていた。 */
+    const ls = await fs.getDocs(fs.collection(db, 'techo', userId, 'logs'))
+    techoLogs = ls.docs.map(s => ({ _id: s.id, ...s.data() }))
   }
   const portalSnap = await fs.getDocs(fs.query(fs.collection(db, 'portalUsers'), fs.where('userId', '==', userId)))
   const walkinSnap = await fs.getDocs(fs.query(fs.collection(db, 'walkins'), fs.where('userId', '==', userId)))
@@ -161,7 +163,7 @@ export async function deleteUser(userId, { by, byName, reason } = {}) {
 
 /* 測定 1 件だけを消す（利用者は残す） */
 export async function deleteMeasurement(userId, key, { by, byName, reason } = {}) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  if (!dbEnabled()) throw new Error('見本では削除できません')
   const plan = planMeasurementDeletion(userId, key)
   if (!plan.ok) throw new Error('この測定は見つかりません')
   const { fs, db } = await getFs()
@@ -210,7 +212,7 @@ export async function deleteUsersBulk(userIds, opts = {}) {
       const r = await deleteUser(id, opts)
       done.push({ userId: id, name, ...r })
     } catch (e) {
-      failed.push({ userId: id, name, error: (e && e.message) || String(e) })
+      failed.push({ userId: id, name, error: errText(e) })
     }
   }
   return { done, failed }

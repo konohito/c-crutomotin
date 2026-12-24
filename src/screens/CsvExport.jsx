@@ -1,7 +1,7 @@
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { eraOf, frailtyOf, FRAIL_LEVELS, commentFor } from '../lib/helpers.js'
-import { kclScore, KCL_QUESTIONS, KCL_DOMAINS } from '../data/kihon.js'
+import { kclScore, kclJudgeLabel, KCL_QUESTIONS, KCL_DOMAINS } from '../data/kihon.js'
 import { wardLabel, dbEnabled } from '../lib/db.js'
 import { districtOf } from '../lib/merge.js'
 import { startEnd, measOfYear, ctypeRows, ctypeCsv, PROGRAM_GOV } from '../lib/ctype.js'
@@ -34,7 +34,7 @@ const BASE_COLS = [
   ['ふりがな', (u) => u.kana],
   ['性別', (u) => u.sexLabel],
   ['生年月日', (u) => u.birthDate],
-  ['年齢', (u, y) => y - u.birth],
+  ['年齢', (u, y) => (u.birth ? y - u.birth : '')],
   ['測定日', (u, y, m) => m ? m.date : ''],
   ['５ｍ通常歩行(秒)', (u, y, m) => m ? fmtCsv(m.values.walk5, 1) : ''],
   ['開眼片足立ち右(秒)', (u, y, m) => m ? fmtCsv(m.values.balR, 1) : ''],
@@ -45,7 +45,7 @@ const BASE_COLS = [
   ['身長(cm)', (u, y, m) => m ? fmtCsv(m.values.height, 1) : ''],
   ['体重(kg)', (u, y, m) => m ? fmtCsv(m.values.weight, 1) : ''],
   ['BMI', (u, y, m) => m ? fmtCsv(m.values.bmi, 1) : ''],
-  ['総合スコア', (u, y, m) => m ? m.total : ''],
+  ['総合スコア', (u, y, m) => (m && m.total != null ? m.total : '')],
 ]
 const FRAIL_COLS = [
   ['フレイル該当項目数', (u, y, m, fr) => fr ? fr.n : ''],
@@ -57,12 +57,16 @@ const FRAIL_COLS = [
 const INBODY_COLS = [
   ['SMI(kg/m2)', (u, y, m, fr, ib) => (ib ? fmtCsv(ib.smi, 1) : '')],
 ]
+/* 未回答は 0 点にしない。設問の欄は空、領域の欄はその領域を 1 問も答えていなければ空
+   （答えた設問があれば、答えた分の合計）。 */
+const pointCell = (kc, no) => (kc && kc.points[no] !== null && kc.points[no] !== undefined ? kc.points[no] : '')
+const domCell = (kc, id) => (kc && kc.answeredIn[id] > 0 ? kc.domainCounts[id] : '')
 const KCL_COLS = [
   ['基本CL合計点', (u, y, m, fr, ib, kc) => kc ? kc.total : ''],
-  ['事業対象者判定', (u, y, m, fr, ib, kc) => kc ? (kc.target ? '該当' : '非該当') : ''],
+  ['事業対象者判定', (u, y, m, fr, ib, kc) => kclJudgeLabel(kc)],
   ['該当理由', (u, y, m, fr, ib, kc) => kc ? kc.reasons.map(r => r.label).join('・') : ''],
 ].concat(KCL_DOMAINS.map(d => [
-  'CL_' + d.label, (u, y, m, fr, ib, kc) => kc ? kc.domainCounts[d.id] : '',
+  'CL_' + d.label, (u, y, m, fr, ib, kc) => domCell(kc, d.id),
 ]))
 
 /* ---- 自治体依頼向け：エリアごとの最新の状態 -------------------------------------
@@ -91,12 +95,12 @@ const AREA_COLS = [
   ['事業区分', (u) => (u.cType ? '短期集中予防サービス' : '一般介護予防')],
   ['直近の測定日', (u, y) => { const r = latestUpTo(u, y); return r ? (r.date || '') : '' }],
   ['直近の年度', (u, y) => { const r = latestUpTo(u, y); return r ? r.year : '' }],
-  ['直近の総合スコア', (u, y) => { const r = latestUpTo(u, y); return r ? r.total : '' }],
+  ['直近の総合スコア', (u, y) => { const r = latestUpTo(u, y); return r && r.total != null ? r.total : '' }],
   ['前回の測定日', (u, y) => { const r = prevUpTo(u, y); return r ? (r.date || '') : '' }],
-  ['前回の総合スコア', (u, y) => { const r = prevUpTo(u, y); return r ? r.total : '' }],
+  ['前回の総合スコア', (u, y) => { const r = prevUpTo(u, y); return r && r.total != null ? r.total : '' }],
   ['前回からの変化', (u, y) => {
     const a = prevUpTo(u, y), b = latestUpTo(u, y)
-    if (!a || !b || a.total === null || b.total === null) return ''
+    if (!a || !b || a.total == null || b.total == null) return ''
     const d = b.total - a.total
     return (d >= 0 ? '+' : '') + d
   }],
@@ -109,7 +113,7 @@ const AREA_COLS = [
   ['フレイル判定', (u, y, m, fr) => (fr ? FRAIL_LEVELS[fr.level].label : '')],
   ['フレイル該当項目数', (u, y, m, fr) => (fr ? fr.n : '')],
   ['基本CL合計点', (u, y, m, fr, ib, kc) => (kc ? kc.total : '')],
-  ['事業対象者判定', (u, y, m, fr, ib, kc) => (kc ? (kc.target ? '該当' : '非該当') : '')],
+  ['事業対象者判定', (u, y, m, fr, ib, kc) => kclJudgeLabel(kc)],
   ['該当理由', (u, y, m, fr, ib, kc) => (kc ? kc.reasons.map(r => r.label).join('・') : '')],
 ]
 
@@ -162,7 +166,7 @@ function ageAt(u, y, m) {
   // 評価日時点の満年齢（誕生日前後を考慮。日付が読めない場合は年度差で代用）
   const b = String(u.birthDate || '').match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})/)
   const d = m && String(m.date).match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})/)
-  if (!b || !d) return y - u.birth
+  if (!b || !d) return u.birth ? y - u.birth : ''
   let age = +d[1] - +b[1]
   if (+d[2] < +b[2] || (+d[2] === +b[2] && +d[3] < +b[3])) age--
   return age
@@ -209,15 +213,12 @@ const GOV_COLS = [
 const GOV_DOMAIN_LABEL = { iadl: '日常生活関連動作', motor: '運動器機能', nutrition: '低栄養状態',
   oral: '口腔機能', housebound: '閉じこもり', cognition: '認知症', depression: 'うつ' }
 KCL_QUESTIONS.forEach(q => {
-  GOV_COLS.push(['基本チェックリスト' + q.no, (u, y, m, fr, ib, kc) => (kc ? kc.points[q.no] : '')])
+  GOV_COLS.push(['基本チェックリスト' + q.no, (u, y, m, fr, ib, kc) => pointCell(kc, q.no)])
   const dom = KCL_DOMAINS.find(d => d.nos[d.nos.length - 1] === q.no)
   if (dom) GOV_COLS.push([GOV_DOMAIN_LABEL[dom.id],
-    (u, y, m, fr, ib, kc) => (kc ? kc.domainCounts[dom.id] : '')])
+    (u, y, m, fr, ib, kc) => domCell(kc, dom.id)])
   if (q.no === 20) GOV_COLS.push(['基本チェックリスト1-20', (u, y, m, fr, ib, kc) => {
-    if (!kc) return ''
-    let t = 0
-    for (let n = 1; n <= 20; n++) t += kc.points[n] || 0
-    return t
+    return kc && kc.answered20 > 0 ? kc.first20 : ''
   }])
 })
 GOV_COLS.push(

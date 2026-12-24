@@ -1,8 +1,8 @@
 import React from 'react'
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
-import { deltaOf, eraOf, fmtD, colsPlus, linePts, pathOf, dotsOf, muniBmiAvg, frailtyOf, FRAIL_LEVELS, commentFor, seriesOf } from '../lib/helpers.js'
-import { kclScore, kclLevel, KCL_LEVELS, KCL_DOMAIN_BY_ID, KCL_SHORT } from '../data/kihon.js'
+import { deltaOf, eraOf, fmtD, colsPlus, linePts, pathOf, dotsOf, muniBmiAvg, frailtyOf, FRAIL_LEVELS, commentFor, seriesOf, radarFns } from '../lib/helpers.js'
+import { kclScore, kclLevel, kclUndecidedText, KCL_LEVELS, KCL_DOMAIN_BY_ID, KCL_SHORT } from '../data/kihon.js'
 import { wardLabel } from '../lib/db.js'
 import { districtOf } from '../lib/merge.js'
 import { compactDate } from '../lib/realdata.js'   // 測定日の書き方の揺れを吸収（2026-09-23）
@@ -25,7 +25,8 @@ function pdfRadarGeo() {
     const lx = cx + (RR + 27) * Math.cos(ang(i)), ly = cy + (RR + 27) * Math.sin(ang(i)) + 6
     return { x2: x2.toFixed(1), y2: y2.toFixed(1), lx: lx.toFixed(1), ly: ly.toFixed(1), label }
   })
-  return { rings, axesGeo, poly: (ax) => [0, 1, 2, 3, 4].map(i => pt(i, (RR * Math.max(0.4, [ax.walk, ax.balance, ax.grip, ax.mobility, ax.body][i])) / 5)).join(' ') }
+  // 測っていない軸には頂点を打たない（helpers.js の radarFns 1 か所）
+  return { rings, axesGeo, ...radarFns(pt, RR) }
 }
 const PG = pdfRadarGeo()
 
@@ -59,10 +60,14 @@ function buildPage(state, u, y, i, mPick) {
   const inbodyPrev = ibPrevY ? u.inbody[ibPrevY] : null
   return {
     era: eraOf(y), uid: u.id, date: m.date, issued: D.TODAY,
-    name: u.name, kana: u.kana, birth: u.birthDate, age: y - u.birth, sex: u.sexLabel, sexKey: u.sex, care: u.careLevel || '—',
+    name: u.name, kana: u.kana, birth: u.birthDate, age: u.birth ? y - u.birth : null, sex: u.sexLabel, sexKey: u.sex, care: u.careLevel || '—',
     // 結果票の市町村・行政区は「その測定を行った当時の地区」（統合前と同じ地区で出る）
     muniVenue: (() => { const a = districtOf(u, m); return a.muniName + ' · ' + a.ward })(), avgHead, rows,
     total: m.total, prevDelta: pd.txt, prevDeltaFg: pd.fg,
+    /* 総合スコアが出ないときの理由（性別が入っていない）と、測っていない軸。
+       測っていない軸は「未測定」と書き、0 点の位置には描かない。 */
+    scoreNote: m.total == null ? (D.scoreBlock(u) || '測定値がありません') : '',
+    missCur: PG.missing(m.axes), vertsCur: PG.verts(m.axes),
     polyCur: PG.poly(m.axes), polyPrev: prev ? PG.poly(prev.axes) : '', polyAvg: muniAgg.count ? PG.poly(muniAgg.axes) : '',
     trendPath: pathOf(pts), muniPath: pathOf(mpts),
     trendDots: dotsOf(pts).map(d => ({ x: d.x, y: d.y, ly: d.y < 30 ? d.y + 19 : d.y - 9, v: d.v, year: eraOf(d.year) })),
@@ -127,7 +132,7 @@ function PdfPage({ p, state, count }) {
         </div>
         <div style={{ padding: '7px 12px', borderRight: '1px solid var(--slate-200)', alignSelf: 'center', fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap' }}>{p.care}</div>
         <div className="t-num" style={{ padding: '7px 12px', borderRight: '1px solid var(--slate-200)', alignSelf: 'center', fontSize: 17 }}>{p.birth}</div>
-        <div className="t-num" style={{ padding: '7px 12px', borderRight: '1px solid var(--slate-200)', alignSelf: 'center', fontSize: 17 }}>{p.age} 歳</div>
+        <div className="t-num" style={{ padding: '7px 12px', borderRight: '1px solid var(--slate-200)', alignSelf: 'center', fontSize: 17 }}>{p.age != null ? p.age + ' 歳' : '—'}</div>
         <div style={{ padding: '7px 12px', alignSelf: 'center', fontSize: 17 }}>{p.sex}</div>
       </div>
 
@@ -161,9 +166,10 @@ function PdfPage({ p, state, count }) {
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 13.5, letterSpacing: '0.08em', color: 'var(--slate-600)' }}>総合スコア</div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                <span className="t-display" style={{ fontSize: 56, lineHeight: 1.05, color: 'var(--brand-600)' }}>{p.total}</span>
+                <span className="t-display" style={{ fontSize: 56, lineHeight: 1.05, color: 'var(--brand-600)' }}>{p.total != null ? p.total : '—'}</span>
                 <span style={{ fontSize: 15, color: 'var(--slate-500)' }}>/100</span>
               </div>
+              {p.scoreNote && <div style={{ fontSize: 12, color: 'var(--slate-600)' }}>{p.scoreNote}</div>}
             </div>
             {state.incPrev && (
               <div>
@@ -186,11 +192,13 @@ function PdfPage({ p, state, count }) {
                   <g key={i}>
                     <line x1="160" y1="122" x2={ax.x2} y2={ax.y2} stroke="var(--slate-900)" strokeWidth="0.8" />
                     <text x={ax.lx} y={ax.ly} textAnchor="middle" fontSize="17" fontWeight="600" fill="var(--slate-700)">{ax.label}</text>
+                    {p.missCur.includes(i) && <text x={ax.lx} y={+ax.ly + 14} textAnchor="middle" fontSize="12" fill="var(--slate-500)">未測定</text>}
                   </g>
                 ))}
                 {p.polyAvg && <polygon points={p.polyAvg} fill="none" stroke="var(--info-500)" strokeWidth="1.3" strokeDasharray="3 3" />}
                 {p.polyPrev && <polygon points={p.polyPrev} fill="none" stroke="var(--pink-500)" strokeWidth="1.4" strokeDasharray="5 3" />}
-                <polygon points={p.polyCur} fill="rgba(242,106,31,0.14)" stroke="var(--brand-500)" strokeWidth="2.5" strokeLinejoin="round" />
+                {p.polyCur && <polygon points={p.polyCur} fill="rgba(242,106,31,0.14)" stroke="var(--brand-500)" strokeWidth="2.5" strokeLinejoin="round" />}
+                {p.missCur.length > 0 && p.vertsCur.map(v => <circle key={v.i} cx={v.x} cy={v.y} r="3.5" fill="var(--brand-500)" />)}
               </svg>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 2 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--slate-600)' }}><span style={{ width: 13, height: 3, background: 'var(--brand-500)' }} />今回</span>
@@ -237,7 +245,7 @@ function PdfPage({ p, state, count }) {
                 </div>
                 {/* 領域が多くても収まるよう独立した行にする */}
                 <div style={{ fontSize: 12.5, color: 'var(--slate-600)', marginTop: 2, lineHeight: 1.3 }}>
-                  {areas.length ? '気になる領域: ' + areas.join('・') : '大きな低下はみられません'}
+                  {areas.length ? '気になる領域: ' + areas.join('・') : (p.kcl.target === null ? kclUndecidedText(p.kcl) : '大きな低下はみられません')}
                 </div>
                 {/* 該当した項目（どの設問が該当したか）*/}
                 <div style={{ fontSize: 10.5, color: 'var(--slate-600)', marginTop: 1, lineHeight: 1.32 }}>

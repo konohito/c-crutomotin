@@ -3,12 +3,14 @@ import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { saveUserFields, saveMeasurement, saveKclAnswers, normDate } from '../lib/realdata.js'
 import { checkValues } from '../lib/validate.js'
+import { formValuesOf, formTextOf } from '../data/score.js'
 import { planMeasurementDeletion, deleteMeasurement } from '../lib/deletion.js'
 import { dbEnabled } from '../lib/db.js'
 import { useAuth } from '../ui/AuthGate.jsx'
 import { eraOf, jpDate } from '../lib/helpers.js'
 import { Modal, ModalHead, Select } from '../ui/kit.jsx'
 import { kclSideList } from '../ui/kclanswers.jsx'
+import { failText } from '../lib/errmsg.js'
 
 export const CARE_OPTS = [
   { v: '', l: '（自立・未設定）' }, { v: '要支援1', l: '要支援1' }, { v: '要支援2', l: '要支援2' },
@@ -30,7 +32,7 @@ export function EditUserModal() {
   const { state, set, showToast } = useStore()
   const u = D.users.find(x => x.id === state.editUser)
   const [f, setF] = useState(() => ({
-    name: u?.name || '', kana: u?.kana || '', sex: u?.sex || 'F',
+    name: u?.name || '', kana: u?.kana || '', sex: u?.sex || '',
     birthDate: u?.birthDate || '', muniName: u?.muniName || '',
     venueName: u?.venueName || '', careLevel: u?.careLevel || '', phone: u?.phone || '',
   }))
@@ -49,7 +51,7 @@ export function EditUserModal() {
       await saveUserFields(u.id, f, districtChanged ? dChange : 'fix')
       showToast('基本情報を保存しました')
       set({ editUser: null, rev: state.rev + 1 })
-    } catch (e) { showToast('保存に失敗しました: ' + (e.message || '')) ; setBusy(false) }
+    } catch (e) { showToast(failText('保存に失敗しました', e)) ; setBusy(false) }
   }
   return (
     <Modal onClose={close} width={460}>
@@ -58,7 +60,7 @@ export function EditUserModal() {
         <Field label="氏名"><input className="field" value={f.name} onChange={upd('name')} /></Field>
         <Field label="ふりがな"><input className="field" value={f.kana} onChange={upd('kana')} /></Field>
         <Field label="性別">
-          <Select value={f.sex} onChange={upd('sex')} options={[{ v: 'F', l: '女' }, { v: 'M', l: '男' }]} style={{ width: '100%' }} />
+          <Select value={f.sex} onChange={upd('sex')} options={[{ v: '', l: '未選択' }, { v: 'F', l: '女' }, { v: 'M', l: '男' }]} style={{ width: '100%' }} />
         </Field>
         <Field label="生年月日" hint="例: 1947/07/30"><input className="field t-num" value={f.birthDate} onChange={upd('birthDate')} placeholder="YYYY/MM/DD" /></Field>
         <Field label="市町村" hint="新しい市町村名も入力できます">
@@ -111,12 +113,15 @@ export function EditMeasModal() {
   const u = em && D.users.find(x => x.id === em.id)
   // isNew = 過去の測定を新しく足すとき。既存の測定は一切さわらない
   const isNew = !!(em && em.isNew)
-  const [f, setF] = useState(() => {
+  // 開いたときの測定値。さわっていない欄はこの値のまま保存する（画面の丸めで値を変えない）
+  const [opened] = useState(() => {
     // 同じ年度に複数回ある場合は key でその 1 回を指す（無ければ年度の代表＝最新）
     const m = isNew ? {} : ((u && ((em.key && (u.series || []).find(r => r.key === em.key)) || u.meas[em.year])) || {})
-    const v = m.values || {}
-    const o = { date: m.date || '' }
-    MEAS_FIELDS.forEach(([k]) => { o[k] = (v[k] == null ? '' : String(v[k])) }); return o
+    return { date: m.date || '', values: { ...(m.values || {}) } }
+  })
+  const [f, setF] = useState(() => {
+    const o = { date: opened.date }
+    MEAS_FIELDS.forEach(([k]) => { o[k] = formTextOf(opened.values[k]) }); return o
   })
   const [busy, setBusy] = useState(false)
   const [force, setForce] = useState(false)
@@ -129,12 +134,7 @@ export function EditMeasModal() {
   const upd = (k) => (e) => setF(s => ({ ...s, [k]: e.target.value }))
   const close = () => set({ editMeas: null })
   // 入力中の値を測定値の形にする（点検の表示と保存で同じものを使う）
-  const valuesOf = () => {
-    const values = {}
-    MEAS_FIELDS.forEach(([k]) => { const x = f[k].trim(); values[k] = x === '' ? null : Math.round(parseFloat(x) * 100) / 100 })
-    if (values.height && values.weight) values.bmi = Math.round((values.weight / Math.pow(values.height / 100, 2)) * 10) / 10
-    return values
-  }
+  const valuesOf = () => formValuesOf(opened.values, f, MEAS_FIELDS.map(([k]) => k))
   const issues = checkValues(valuesOf())
   const hasError = issues.some(x => x.level === 'error')
 
@@ -169,7 +169,7 @@ export function EditMeasModal() {
       await saveMeasurement(u.id, newY, valuesOf(), dateNorm, asNew ? undefined : em.key, { force, create: asNew })
       showToast(asNew ? `${dateNorm} の測定を追加しました（${eraOf(newY)}年度）` : `${eraOf(newY)}年度の測定値を保存しました`)
       set({ editMeas: null, rev: state.rev + 1 })
-    } catch (e) { showToast('保存に失敗しました: ' + (e.message || '')); setBusy(false) }
+    } catch (e) { showToast(failText('保存に失敗しました', e)); setBusy(false) }
   }
 
   // 何が消えるか（提出済みの年度に入っていないかを含む）
@@ -180,7 +180,7 @@ export function EditMeasModal() {
       await deleteMeasurement(u.id, orig.key, { by: (user && user.uid) || null, byName, reason: delReason.trim() || null })
       showToast(`${orig.date || orig.year + '年度'} の測定を削除しました`)
       set({ editMeas: null, rev: state.rev + 1 })
-    } catch (e) { showToast('削除に失敗しました: ' + (e.message || '')); setBusy(false) }
+    } catch (e) { showToast(failText('削除に失敗しました', e)); setBusy(false) }
   }
 
   return (
@@ -315,7 +315,7 @@ export function EditKclModal() {
       await saveKclAnswers(u.id, y, ans, dt)
       showToast(`${eraOf(y)}年度の問診回答を保存しました`)
       set({ editKcl: null, rev: state.rev + 1 })
-    } catch (e2) { showToast('保存に失敗しました: ' + (e2.message || '')); setBusy(false) }
+    } catch (e2) { showToast(failText('保存に失敗しました', e2)); setBusy(false) }
   }
   return (
     <Modal onClose={close} width={560}>

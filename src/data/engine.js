@@ -4,6 +4,7 @@
    ５ｍ通常・最大歩行(秒) / 開眼片足立ち右・左(秒,上限60) / 握力右・左(kg,0.5刻み) / TUG(秒) / 身長 / 体重 / BMI */
 
 import { makeDummyKcl } from './kihon.js';
+import { axesOf, scoreOf, totalOf, resolveScore, scoreBlock, sexLabelOf, birthYearOf, hasBirth, isSex, AXIS_IDS } from './score.js';
 
 // ---- seeded RNG -----------------------------------------------------------
 function mulberry32(a) {
@@ -98,33 +99,8 @@ export const AXES = [
   { id: 'mobility', label: '複合動作', desc: 'TUG' },
   { id: 'body',     label: '体格',    desc: 'BMI 適正度' },
 ];
-const TH = {
-  // walk の閾値は 1m あたりの秒数(歩行速度の逆数。0.75 秒/m ≒ 1.33m/s)。
-  // 記録用紙・実データの walk5 は「5m 合計の秒数」なので、採点時に 5 で割って比較する
-  walk:  { M: [1.4, 1.0, 0.85, 0.7], F: [1.5, 1.1, 0.9, 0.75] },  // low better(秒/m)
-  balance: { M: [3, 10, 25, 50], F: [3, 8, 20, 45] },              // high better
-  grip:  { M: [26, 30, 34, 38], F: [16, 19, 22, 25] },             // high better
-  mobility: { M: [12, 9, 7.5, 6], F: [13, 9.5, 8, 6.5] },          // low better
-};
-function score4(t, v, low) {
-  if (low) return v <= t[3] ? 5 : v <= t[2] ? 4 : v <= t[1] ? 3 : v <= t[0] ? 2 : 1;
-  return v >= t[3] ? 5 : v >= t[2] ? 4 : v >= t[1] ? 3 : v >= t[0] ? 2 : 1;
-}
-function bmiScore(bmi) {
-  const d = Math.abs(bmi - 22);
-  return d <= 1.5 ? 5 : d <= 3 ? 4 : d <= 4.5 ? 3 : d <= 6.5 ? 2 : 1;
-}
-export function axesOf(sex, v) {
-  const bal = Math.max(v.balR, v.balL);
-  const grip = Math.max(v.gripR, v.gripL);
-  return {
-    walk: score4(TH.walk[sex], v.walk5 / 5, true), // 5m 合計秒 → 秒/m に換算(例: 3.0秒 → 0.6 → 5点)
-    balance: score4(TH.balance[sex], bal, false),
-    grip: score4(TH.grip[sex], grip, false),
-    mobility: score4(TH.mobility[sex], v.tug, true),
-    body: bmiScore(v.bmi),
-  };
-}
+/* 採点の式は score.js の 1 か所だけ。ここには置かない（式を写して書かない）。 */
+export { axesOf, scoreOf, totalOf, resolveScore, scoreBlock, sexLabelOf, birthYearOf, hasBirth, isSex, AXIS_IDS };
 export const fmt = (v, dec) => (v === null || v === undefined || v === '' ? '—' : dec === 0 ? String(Math.round(v)) : Number(v).toFixed(dec));
 
 // ---- names ------------------------------------------------------------------
@@ -238,9 +214,8 @@ MUNIS.forEach(m => {
       const weight = r1(weightBase + gauss() * 1.2);
       const bmi = r1(weight / Math.pow(height / 100, 2));
       const values = { walk5, walk5max, balR, balL, gripR, gripL, tug, height, weight, bmi };
-      const ax = axesOf(sex, values);
-      const total = Math.round(((ax.walk + ax.balance + ax.grip + ax.mobility + ax.body) / 25) * 100);
-      u.meas[y] = { values, axes: ax, total, date: DATES[code][y] };
+      const sc = scoreOf({ sex, birth }, values);
+      u.meas[y] = { values, axes: sc.axes, total: sc.total, date: DATES[code][y] };
     });
     users.push(u);
   }
@@ -327,9 +302,8 @@ export function commitSheet(sheet, finalValues) {
   if (v.gripR === null && v.gripL !== null) v.gripR = v.gripL;
   if (v.gripL === null && v.gripR !== null) v.gripL = v.gripR;
   v.bmi = (v.height && v.weight) ? r1(v.weight / Math.pow(v.height / 100, 2)) : null;
-  const ax = axesOf(u.sex, v);
-  const total = Math.round(((ax.walk + ax.balance + ax.grip + ax.mobility + ax.body) / 25) * 100);
-  u.meas[CUR] = { values: v, axes: ax, total, date: batchMeta.date };
+  const sc = scoreOf(u, v);
+  u.meas[CUR] = { values: v, axes: sc.axes, total: sc.total, date: batchMeta.date };
   ensureKcl(u, CUR, batchMeta.date);
   delete u.isNew;
 }
@@ -338,7 +312,7 @@ export function commitSheet(sheet, finalValues) {
 // (OCR 本登録・CSV 取り込みなど、一括生成後に測定が増える経路すべてから呼ぶ)
 export function ensureKcl(u, y, date) {
   if (!u.kcl) u.kcl = {};
-  if (!u.kcl[y]) u.kcl[y] = makeDummyKcl(R, gauss, y - u.birth, u.theta, date);
+  if (!u.kcl[y]) u.kcl[y] = makeDummyKcl(R, gauss, u.birth ? y - u.birth : 75, u.theta, date);
 }
 
 // 新規利用者の参加者 ID 採番。会場コード×1000 + 901〜 の空き番号を返す(既存 ID と衝突しない)
@@ -350,25 +324,28 @@ export function newUserId(code) {
 }
 
 // ---- 集計 -------------------------------------------------------------------------
+/* 平均は「その値がある人だけ」で出す。
+   ・軸の平均 … その軸を測った人だけ（測っていない人を 0 点や 5 点として混ぜない）
+   ・総合点の平均 … 総合点が出た人だけ
+   誰も測っていない軸は null、総合点が 1 人も出ていなければ total は null。 */
 export function agg(filterFn, year) {
   const rows = users.filter(u => filterFn(u) && u.meas[year]);
-  const out = { count: rows.length, total: 0, axes: {}, cols: {} };
-  AXES.forEach(a => { out.axes[a.id] = 0; });
+  const out = { count: rows.length, total: null, axes: {}, cols: {} };
+  const ax = {};
+  AXES.forEach(a => { ax[a.id] = { sum: 0, n: 0 }; });
   COLS.forEach(c => { out.cols[c.id] = { sum: 0, n: 0 }; });
-  let tSum = 0;
+  let tSum = 0, tN = 0;
   rows.forEach(u => {
     const m = u.meas[year];
-    tSum += m.total;
-    AXES.forEach(a => { out.axes[a.id] += m.axes[a.id]; });
+    if (typeof m.total === 'number') { tSum += m.total; tN++; }
+    AXES.forEach(a => { const p = m.axes ? m.axes[a.id] : null; if (typeof p === 'number') { ax[a.id].sum += p; ax[a.id].n++; } });
     COLS.forEach(c => {
       const v = m.values[c.id];
       if (v !== null && v !== undefined) { out.cols[c.id].sum += v; out.cols[c.id].n++; }
     });
   });
-  if (rows.length) {
-    out.total = Math.round((tSum / rows.length) * 10) / 10;
-    AXES.forEach(a => { out.axes[a.id] = Math.round((out.axes[a.id] / rows.length) * 100) / 100; });
-  }
+  if (tN) out.total = Math.round((tSum / tN) * 10) / 10;
+  AXES.forEach(a => { out.axes[a.id] = ax[a.id].n ? Math.round((ax[a.id].sum / ax[a.id].n) * 100) / 100 : null; });
   COLS.forEach(c => {
     const o = out.cols[c.id];
     out.cols[c.id] = o.n ? Math.round((o.sum / o.n) * 10) / 10 : null;
@@ -421,5 +398,5 @@ export function replaceMunis(list) {
   regions.forEach(r => REGIONS.push(r));
 }
 
-const D = { REGIONS, MUNIS, YEARS, CUR, ERA, TODAY, setYears, fiscalYearOf, fiscalYearOfDate, eraLabel, jstNow, COLS, AXES, SHEET_COLS, isLegacyExaminerId, users, sheets, batchMeta, DATES, fmt, agg, commitSheet, axesOf, ensureKcl, newUserId, setUsers, replaceMunis, fiscalEra, fiscalEraNum };
+const D = { REGIONS, MUNIS, YEARS, CUR, ERA, TODAY, setYears, fiscalYearOf, fiscalYearOfDate, eraLabel, jstNow, COLS, AXES, SHEET_COLS, isLegacyExaminerId, users, sheets, batchMeta, DATES, fmt, agg, commitSheet, axesOf, scoreOf, totalOf, resolveScore, scoreBlock, sexLabelOf, birthYearOf, hasBirth, isSex, ensureKcl, newUserId, setUsers, replaceMunis, fiscalEra, fiscalEraNum };
 export default D;
