@@ -4,6 +4,7 @@ import { csvSplit } from './lib/helpers.js'
 import { dbEnabled } from './lib/db.js'
 import { createUserDoc, createUserWithNewId, saveUserFields, saveMeasurement, saveInbody, measKey } from './lib/realdata.js'
 import { failText, isFailMsg } from './lib/errmsg.js'
+import { withHold } from './lib/idle.js'
 
 // 読み取り設定（プロトタイプの props 相当）
 export const CONF_THRESHOLD = 80  // 信頼度しきい値(%)
@@ -366,7 +367,8 @@ export function readCsvFile({ file, state, set, showToast }) {
     catch { try { text = new TextDecoder('shift-jis').decode(buf) } catch { text = new TextDecoder().decode(buf) } }
     showToast('「' + fname + '」を取り込んでいます…')
     // 取り込みは 1 件ずつ台帳へ保存する。途中で落ちても必ず画面に出す（黙って終わらせない）
-    importCsvText({ text, fname, state, set, showToast })
+    // 取り込みの途中は自動ログアウトで切らない（src/lib/idle.js）
+    withHold('import', importCsvText)({ text, fname, state, set, showToast })
       .catch((e) => { console.error('CSV 取り込みに失敗:', e); showToast(failText('取り込みに失敗しました', e)) })
   }
   reader.readAsArrayBuffer(file)

@@ -3,6 +3,7 @@
    authEnabled()=false となり、ログインは一切要求されない（デモは無変更）。
    firebase/auth は動的 import なので、未設定時はバンドル本体に含まれない。 */
 import { dbEnabled, firebaseApp } from './db.js'
+import { clearIdleNotice } from './idle.js'
 
 export const authEnabled = () => dbEnabled()
 
@@ -45,6 +46,16 @@ export function authErrorMessage(err) {
 export async function signIn(email, password) {
   const { m, auth } = await getAuth()
   await m.signInWithEmailAndPassword(auth, email.trim(), password)
+  clearIdleNotice() // 「操作が無かったためログアウトしました」は次のログインで消す
+}
+
+/* ログインごとに変わる値（uid + ':' + ログインした時刻）。自動ログアウト（src/lib/idle.js）が
+   「新しいログインか、同じログインの開き直しか」を見分けるのに使う。 */
+export async function sessionIdOf(user) {
+  if (!user) return null
+  const r = await user.getIdTokenResult()
+  const t = (r && r.claims && r.claims.auth_time) || (r && r.authTime) || ''
+  return user.uid + ':' + t
 }
 
 export async function signOutUser() {

@@ -10,6 +10,7 @@ import { Icon } from '../ui/icons.jsx'
 import { KclAnswerChips, kclSideList, ansKind, ANS_STYLE } from '../ui/kclanswers.jsx'
 import { checkValues } from '../lib/validate.js'
 import { errText, failText } from '../lib/errmsg.js'
+import { withHold } from '../lib/idle.js'
 
 /* 当日受付 取り込み — 台帳に登録の無い当日参加者の受付キュー。
    当日受付用の記録用紙・問診票(様式 R7-02W / R7-03W)をスキャンすると、通常の取り込みではなくここに届く。
@@ -151,7 +152,7 @@ export default function WalkIn() {
   const valHasError = valIssues.some(x => x.level === 'error')
 
   // 既存の利用者にこの用紙を紐づけて取り込む(新規の利用者は作らない)
-  const commitToUser = async (e, u) => {
+  const commitToUser = withHold('saving', async (e, u) => {
     if (!u || busy) return
     if (!e.kcl && valHasError && !force) { showToast('あり得ない値が残っています。値を直すか、確認のうえチェックを入れてください'); return }
     setBusy(e.id)
@@ -186,10 +187,10 @@ export default function WalkIn() {
       showToast(`${u.name} さん（ID ${u.id}）として${e.kcl ? '問診回答' : '測定値'}を取り込みました`)
     } catch (err) { showToast(failText('取り込みに失敗しました', err)) }
     setBusy('')
-  }
+  })
 
   // 仮登録して取り込み: 利用者作成(walkIn) + 測定値の本登録
-  const commitEntry = async (e) => {
+  const commitEntry = withHold('saving', async (e) => {
     if (!f.name.trim()) { showToast('氏名を入力してください'); return }
     if (!e.kcl && valHasError && !force) { showToast('あり得ない値が残っています。値を直すか、確認のうえチェックを入れてください'); return }
     const ward = (f.ward || '').trim()
@@ -291,10 +292,10 @@ export default function WalkIn() {
       if (step.id) set(s2 => ({ rev: s2.rev + 1 }))
     }
     setBusy('')
-  }
+  })
 
   // 正式登録: walkIn フラグを外して利用者台帳へ
-  const registerEntry = async (e) => {
+  const registerEntry = withHold('saving', async (e) => {
     setBusy(e.id)
     try {
       // 保存できてから画面の名簿を直す（先に直すと、失敗しても登録済みに見える）
@@ -307,7 +308,7 @@ export default function WalkIn() {
       showToast('利用者台帳に登録しました')
     } catch (err) { showToast(failText('登録に失敗しました', err)) }
     setBusy('')
-  }
+  })
 
   const resultSheet = (e) => set({ screen: 'pdf', pdfMode: 'single', pdfUser: e.userId })
 

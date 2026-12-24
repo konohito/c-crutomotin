@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import { authEnabled, watchAuth, signOutUser } from '../lib/auth.js'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { authEnabled, watchAuth, signOutUser, sessionIdOf } from '../lib/auth.js'
+import { beginStaffIdle, beginOrSignOut, isStaffBoot } from '../lib/idle.js'
 import { loadRealData } from '../lib/realdata.js'
 import { loadPortalData } from '../lib/techo.js'
 import { getStaffProfile } from '../lib/staffAdmin.js'
@@ -68,12 +69,27 @@ function RealDataBoot({ user, children }) {
   const [res, setRes] = useState(null)
   const [tries, setTries] = useState(0)   // 「やり直す」で読み込み直すためのカウンタ
   const [portalU, setPortalU] = useState() // undefined=未確認 / null=利用者でもない / それ以外=利用者本人
+  /* 操作が無いときの自動ログアウト（src/lib/idle.js）。職員と分かったときだけ数える。
+     手帳を見る利用者本人（Portal）・読み込みに失敗した画面では数えない。
+     この部品が消える（ログアウトで AuthGate がログイン画面に替わる）ときに止める。 */
+  const idleRef = useRef(null)
+  useEffect(() => () => { if (idleRef.current) { idleRef.current.stop(); idleRef.current = null } }, [])
   useEffect(() => {
     let alive = true
     setRes(null)
+    // 職員の画面を描く前に数え始める。すでに時間を超えていれば（false）画面を描かない（ログアウトが始まっている）
+    // 数え始めが例外で失敗したら、数えないまま画面を開かない（ログアウトしてログイン画面へ戻す）
+    const beginIdle = () => beginOrSignOut(() => beginStaffIdle({
+      user, getSessionId: sessionIdOf, signOut: signOutUser,
+      redirectTo: import.meta.env.BASE_URL || '/', holder: idleRef, isAlive: () => alive,
+    }), signOutUser)
     loadRealData()
       .catch((e) => { console.error('loadRealData failed:', e); return { loaded: false, error: errText(e) } })
-      .then((r) => { if (alive) setRes(r || { loaded: false, error: '読み込みに失敗しました' }) })
+      .then(async (r) => {
+        const v = r || { loaded: false, error: '読み込みに失敗しました' }
+        if (alive && isStaffBoot(v, user) && !(await beginIdle())) return
+        if (alive) setRes(v)
+      })
     return () => { alive = false }
   }, [tries])
   useEffect(() => {

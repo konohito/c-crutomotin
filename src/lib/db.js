@@ -4,6 +4,7 @@
    未設定時はバンドル本体に含まれない。 */
 import D from '../data/engine.js'
 import { scoreToStore, sameValues } from '../data/score.js'
+import { hold } from './idle.js'
 
 let CONFIG = null
 try { CONFIG = import.meta.env.VITE_FIREBASE_CONFIG ? JSON.parse(import.meta.env.VITE_FIREBASE_CONFIG) : null } catch { CONFIG = null }
@@ -46,18 +47,23 @@ async function sdk() {
 
 // 記録用紙画像を Storage へアップロード → バックエンドの onSheetImageUpload が発火する
 export async function uploadSheetImage(file, { batchId, no }) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) throw new Error('見本では使えません')
   const { storage, bucket } = await sdk()
   const path = `sheets/${batchId}/${no != null ? no + '-' : ''}${Date.now()}-${file.name || 'sheet.jpg'}`
   const r = storage.ref(bucket, path)
   await storage.uploadBytes(r, file, { contentType: file.type || 'image/jpeg' })
   return path
+  } finally { release() }
 }
 
 // 送信した枚数をバッチに記録する（読み取り件数と突き合わせて取りこぼしを検知するため）。
 // バックエンドの読み取りが失敗・タイムアウトすると recognition が作られないので、
 // 「送った枚数」を先に残しておくことで、消えた 1 枚に気づけるようにする。
 export async function bumpBatchUpload(batchId, n = 1) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled() || !batchId) return
   const { firestore, db } = await sdk()
   // updatedAt も入れる。バッチ一覧は updatedAt の降順で購読しており、
@@ -67,6 +73,7 @@ export async function bumpBatchUpload(batchId, n = 1) {
     uploadCount: firestore.increment(n),
     updatedAt: firestore.serverTimestamp(),
   }, { merge: true })
+  } finally { release() }
 }
 
 // 記録用紙画像の表示用 URL を取得する（確認モーダルで原本と読み取り値を見比べるため）
@@ -112,11 +119,14 @@ export async function watchPendingCount(cb) {
 
 // 読み取りを却下する（誤アップロード・関係ない画像など）。監査のため文書は残し status のみ変更。
 export async function rejectRecognition({ batchId, recognitionId }) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) throw new Error('見本では使えません')
   const { firestore, db } = await sdk()
   await firestore.updateDoc(firestore.doc(db, 'batches', batchId, 'recognitions', recognitionId), {
     status: 'rejected', reviewedAt: firestore.serverTimestamp(),
   })
+  } finally { release() }
 }
 
 // 読み取りキュー(recognitions)をリアルタイム購読する。unsubscribe 関数を返す。
@@ -134,16 +144,22 @@ export async function watchRecognitions(batchId, cb, onErr) {
 
 // 処理済み(本登録/却下)の原本画像を Storage から削除する(ストレージ費用対策。失敗しても業務継続)
 export async function deleteSheetImage(storagePath) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled() || !storagePath) return
   const { storage, bucket } = await sdk()
   await storage.deleteObject(storage.ref(bucket, storagePath))
+  } finally { release() }
 }
 
 // バッチの全件処理済みマーク(取り込み画面のプルダウンから除くため)
 export async function markBatchDone(batchId) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled() || !batchId) return
   const { firestore, db } = await sdk()
   await firestore.updateDoc(firestore.doc(db, 'batches', batchId), { finishedAt: firestore.serverTimestamp() })
+  } finally { release() }
 }
 
 // バッチを一括点検し、処理し終えたものに finishedAt を付ける(プルダウンの掃除)。
@@ -152,6 +168,8 @@ export async function markBatchDone(batchId) {
 // エラー行や未読み取りが残るバッチは対応漏れが見えるよう残す。
 // 逆に、完了マーク後に遅れて読み取りが届いたバッチは再び開く(取りこぼし対策)。
 export async function sweepFinishedBatches(batchList) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) return
   const { firestore, db } = await sdk()
   for (const b of (batchList || [])) {
@@ -165,6 +183,7 @@ export async function sweepFinishedBatches(batchList) {
       }
     } catch (e) { console.warn('sweepFinishedBatches: 1 件飛ばしました', e && e.code) }
   }
+  } finally { release() }
 }
 
 // バッチが処理し終えているか。送信枚数(uploadCount)に読み取りが追いついていることも条件にする。
@@ -192,23 +211,32 @@ export async function watchWalkins(cb, onErr) {
 
 // 当日受付エントリのステータス更新(pending → committed → registered)
 export async function updateWalkin(walkinId, patch) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) return
   const { firestore, db } = await sdk()
   await firestore.updateDoc(firestore.doc(db, 'walkins', walkinId), patch)
+  } finally { release() }
 }
 
 // 当日受付エントリを削除(誤スキャン・重複の整理用。画像の削除は呼び出し側で)
 export async function deleteWalkin(walkinId) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) return
   const { firestore, db } = await sdk()
   await firestore.deleteDoc(firestore.doc(db, 'walkins', walkinId))
+  } finally { release() }
 }
 
 // 利用者の walkIn フラグを外す(正式登録 = 台帳に出す)
 export async function clearWalkInFlag(userId) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) return
   const { firestore, db } = await sdk()
   await firestore.setDoc(firestore.doc(db, 'users', userId), { walkIn: false }, { merge: true })
+  } finally { release() }
 }
 
 /* 評価日は必ず 0 詰めの YYYY/MM/DD に揃えて保存する。
@@ -235,6 +263,8 @@ export async function loadEvents() {
   return snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => !e.archived)
 }
 export async function createEvent(ev) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) return { ...ev, id: 'local-' + Date.now() }
   const { fs, db } = await getFs()
   const doc = {
@@ -245,6 +275,7 @@ export async function createEvent(ev) {
   }
   const ref = await fs.addDoc(fs.collection(db, 'events'), doc)
   return { ...ev, id: ref.id }
+  } finally { release() }
 }
 
 /* 測定者の古いID（st01〜st10）と氏名の対応表。
@@ -281,9 +312,12 @@ export async function loadCertConfig() {
   return { ...CERT_DEFAULT, ...raw, issuers: certIssuers(raw) }
 }
 export async function saveCertConfig(patch) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) return
   const { fs, db } = await getFs()
   await fs.setDoc(fs.doc(db, 'config', 'certificate'), patch, { merge: true })
+  } finally { release() }
 }
 
 // 記録用紙の値 → measurement ドキュメント（engine.commitSheet と同じ算出。純粋）
@@ -311,6 +345,8 @@ export function buildMeasurementDoc(user, finalValues, meta = {}) {
 // 問診票の本登録: measurement ドキュメントに kclAnswers をマージ保存(おもて/うら 2 枚で合流)し、
 // recognition を committed に更新する。測定値は上書きしない。
 export async function commitKclRecognition({ batchId, recognitionId, user, answers, year, date }) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) throw new Error('見本では使えません')
   const { firestore, db } = await sdk()
   const y = year || D.CUR
@@ -326,10 +362,13 @@ export async function commitKclRecognition({ batchId, recognitionId, user, answe
     })
   }
   await batch.commit()
+  } finally { release() }
 }
 
 // 本登録: measurement を書き込み、recognition を committed に更新する
 export async function commitRecognition({ batchId, recognitionId, user, finalValues, meta }) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) throw new Error('見本では使えません')
   const { firestore, db } = await sdk()
   const measurement = buildMeasurementDoc(user, finalValues, { ...meta, batchId, recognitionId })
@@ -377,6 +416,7 @@ export async function commitRecognition({ batchId, recognitionId, user, finalVal
   })
   await batch.commit()
   return mid
+  } finally { release() }
 }
 
 /* 過去データ(正規化 JSON)のブラウザ取り込み。
@@ -386,6 +426,8 @@ export async function commitRecognition({ batchId, recognitionId, user, finalVal
    - measurements/{id}_{年} … 年度ごとの測定値 + 基本チェックリスト回答(kclAnswers)
    onProgress(処理済み人数) で進捗を返す。 */
 export async function importNormalized(data, onProgress) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) throw new Error('見本では使えません')
   const { fs, db } = await getFs()
   const MEAS_FIELDS = ['walk5', 'walk5max', 'balR', 'balL', 'gripR', 'gripL', 'tug', 'height', 'weight', 'bmi']
@@ -442,4 +484,5 @@ export async function importNormalized(data, onProgress) {
   }
   if (n > 0) await batch.commit()
   return { users, meas }
+  } finally { release() }
 }

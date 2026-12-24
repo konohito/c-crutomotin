@@ -4,6 +4,7 @@
    最初の 1 人だけは CLI(grant-staff.mjs)で承認する。以降はこの画面から増やせる。 */
 import { dbEnabled, firebaseConfig, getFs } from './db.js'
 import { errText } from './errmsg.js'
+import { hold } from './idle.js'
 
 export const staffAdminEnabled = () => dbEnabled()
 
@@ -27,8 +28,11 @@ export async function getStaffProfile(uid) {
 
 // 職員の表示名を更新（全職員が同権限で編集可）。
 export async function updateStaffName(uid, name) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const { fs, db } = await getFs()
   await fs.setDoc(fs.doc(db, 'staff', uid), { name: name || '' }, { merge: true })
+  } finally { release() }
 }
 
 const AUTH_ERR = {
@@ -53,6 +57,8 @@ const AUTH_ERR = {
      パスワードの変更は本人か Firebase コンソールから）。
    ★副アプリでやるのは従来どおり（ログイン中の職員のセッションを奪わないため）。 */
 export async function addStaff({ email, password, name }) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const cfg = firebaseConfig()
   if (!cfg) throw new Error('見本では使えません')
   const { initializeApp, deleteApp } = await import('firebase/app')
@@ -98,10 +104,14 @@ export async function addStaff({ email, password, name }) {
   else if (!reused) rec.name = ''
   await fs.setDoc(fs.doc(db, 'staff', uid), rec, { merge: true })
   return { uid, email: email.trim(), name: name || '', reused }
+  } finally { release() }
 }
 
 // 職員の権限を解除（staff 文書を削除）。アカウント自体は残るが、データは見られなくなる。
 export async function revokeStaff(uid) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const { fs, db } = await getFs()
   await fs.deleteDoc(fs.doc(db, 'staff', uid))
+  } finally { release() }
 }

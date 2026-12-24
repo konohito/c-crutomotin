@@ -19,6 +19,7 @@
 import D from '../data/engine.js'
 import { dbEnabled, getFs } from './db.js'
 import { errText } from './errmsg.js'
+import { hold } from './idle.js'
 
 const nowIso = () => new Date().toISOString()
 const rid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -102,6 +103,8 @@ async function writeLog(fs, db, entry) {
 /* 利用者 1 名を、ぶら下がるもの一式と一緒に消す。
    by / byName は操作した職員。reason は現場が入れた理由（任意）。 */
 export async function deleteUser(userId, { by, byName, reason } = {}) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) throw new Error('見本では削除できません')
   const plan = await planUserDeletion(userId)
   if (!plan.ok) throw new Error('この利用者は台帳に見つかりません')
@@ -159,10 +162,13 @@ export async function deleteUser(userId, { by, byName, reason } = {}) {
   // メモリの台帳からも外す
   D.setUsers(D.users.filter(x => x.id !== userId))
   return { backupId, measurementCount: measurements.length, walkinDetached: walkinSnap.size }
+  } finally { release() }
 }
 
 /* 測定 1 件だけを消す（利用者は残す） */
 export async function deleteMeasurement(userId, key, { by, byName, reason } = {}) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   if (!dbEnabled()) throw new Error('見本では削除できません')
   const plan = planMeasurementDeletion(userId, key)
   if (!plan.ok) throw new Error('この測定は見つかりません')
@@ -200,11 +206,14 @@ export async function deleteMeasurement(userId, key, { by, byName, reason } = {}
     }
   }
   return { backupId }
+  } finally { release() }
 }
 
 /* まとめて消す。1 件失敗しても残りは続ける（全員やり直しにしない）。
    戻り値: { done:[{userId,name,...}], failed:[{userId,name,error}] } */
 export async function deleteUsersBulk(userIds, opts = {}) {
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
   const done = [], failed = []
   for (const id of userIds) {
     const name = (D.users.find(x => x.id === id) || {}).name || ''
@@ -216,4 +225,5 @@ export async function deleteUsersBulk(userIds, opts = {}) {
     }
   }
   return { done, failed }
+  } finally { release() }
 }

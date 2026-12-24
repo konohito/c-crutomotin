@@ -254,6 +254,16 @@
 
 .mlg-p b { font-weight: 700; color: var(--mlg-ink); }
 /* 読めなかった理由などの小さな添え書き（文の下・ボタンの上） */
+/* 操作が無くて自動でログアウトしたあとの1行（ログイン画面。src/lib/idle.js） */
+.mlg-info {
+  margin: -20px 0 26px;
+  padding-left: 10px;
+  border-left: 3px solid var(--mlg-ac);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--mlg-ink);
+  overflow-wrap: anywhere;
+}
 .mlg-note {
   margin: -16px 0 26px;
   font-size: 12px;
@@ -314,6 +324,7 @@
 @media (max-width: 1099px) and (max-height: 520px) {
   .mlg-giant { font-size: 76px; padding: 18px 0 12px; }
   .mlg-cap { margin-bottom: 18px; }
+  .mlg-info { margin: -4px 0 16px; }
   .mlg-field { margin-bottom: 16px; }
 }
 
