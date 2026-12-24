@@ -55,7 +55,14 @@ export default function Detail() {
   const muniPool = D.users.filter(x => x.muni === u.muni)
   const mSeries = axisRecs.map(r => ({ year: r.key, label: measAxisLabel(r, state.yearFmt), v: itemAvg(muniPool, r.year, mcol.id) }))
   const [trRef, trW] = useChartWidth(520)
-  const tAuto = autoLines([{ pts: pSeries }, { pts: mSeries }], axis, 44, trW - 18, 18, 170)
+  /* ★2026-12-24 横軸のいちばん右の文字（例「令和8.10/2」）が SVG の右端で切れていた。
+     右の余白を、最後の文字の幅の半分（中央揃えではみ出す分）より狭くしない。
+     幅は文字から見積もる（全角 1 文字＝文字の大きさ、半角＝その 0.62 倍）。 */
+  const axisFs = axisLabels.length > 6 ? 9 : 10.5
+  const halfW = (t) => [...String(t || '')].reduce((a, ch) => a + (ch.charCodeAt(0) < 0x2000 ? 0.62 : 1) * axisFs, 0) / 2
+  const trR = trW - Math.max(18, Math.ceil(halfW(axisLabels[axisLabels.length - 1])) + 4)
+  const trX = (i) => Math.round(44 + (axisLabels.length > 1 ? (i * (trR - 44)) / (axisLabels.length - 1) : 0))
+  const tAuto = autoLines([{ pts: pSeries }, { pts: mSeries }], axis, 44, trR, 18, 170)
 
   const detMult = D.COLS.map(c => {
     const vals = sr.filter(r => r.values[c.id] !== null && r.values[c.id] !== undefined).map(r => r.values[c.id])
@@ -183,7 +190,8 @@ export default function Detail() {
             )}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        {/* ★2026-12-24 携帯の幅で「結果票 PDF」が右端で切れていた。折り返して全部見せる */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <div style={{ textAlign: 'right' }}>
             <div className="t-overline">最新の総合スコア</div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, justifyContent: 'flex-end' }}>
@@ -499,7 +507,7 @@ export default function Detail() {
                   {/* §7.5: 補助線なし・目盛り外向き・軸は黒・縦軸は上端に蓋 */}
                   <AxisFrame x0={32} xEnd={trW - 8} yTop={10} yBottom={176}
                     yTicks={tAuto.ticks.map(tk => tk.y)}
-                    xTicks={axisLabels.map((_, i) => Math.round(44 + (axisLabels.length > 1 ? (i * (trW - 18 - 44)) / (axisLabels.length - 1) : 0)))} />
+                    xTicks={axisLabels.map((_, i) => trX(i))} />
                   {tAuto.ticks.map((tk, i) => (
                     <text key={i} x="24" y={tk.y + 3.5} textAnchor="end" fontSize="10.5" fill="var(--fg-3)" fontFamily="Inter" style={{ fontVariantNumeric: 'tabular-nums' }}>{tk.label}</text>
                   ))}
@@ -507,7 +515,7 @@ export default function Detail() {
                   <path d={tAuto.lines[0].path} fill="none" stroke="var(--brand-500)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
                   {/* key は測定キー。測定キーが無いデータでも重複しないよう添字を足す */}
                   {axisLabels.map((lb, i) => (
-                    <text key={`${axis[i] ?? 'x'}-${i}`} x={Math.round(44 + (axisLabels.length > 1 ? (i * (trW - 18 - 44)) / (axisLabels.length - 1) : 0))} y="192" textAnchor="middle" fontSize={axisLabels.length > 6 ? 9 : 10.5} fill="var(--fg-3)" fontFamily="Inter">{lb}</text>
+                    <text key={`${axis[i] ?? 'x'}-${i}`} x={trX(i)} y="192" textAnchor="middle" fontSize={axisFs} fill="var(--fg-3)" fontFamily="Inter">{lb}</text>
                   ))}
                   <ChartDots pts={tAuto.lines[0].pts} dec={mcol.dec} unit={mcol.unit || ''} yearFmt={state.yearFmt} chartW={trW} topFlip={40} />
                 </svg>
