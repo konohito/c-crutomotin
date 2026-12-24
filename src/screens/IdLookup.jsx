@@ -12,6 +12,7 @@ import React from 'react'
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { Icon } from '../ui/icons.jsx'
+import { Help } from '../ui/kit.jsx'
 import { lookupIdsFromCsv, resultCsv, yearOnlyCount } from '../lib/idLookup.js'
 
 const STATUS = {
@@ -46,7 +47,7 @@ export default function IdLookup() {
       const r = lookupIdsFromCsv(text, D.users)
       setRes(r); setFname(file.name); setBusy(false)
       if (r.error) showToast('ファイルを読み取れませんでした。' + r.error)
-      else showToast(`${r.counts.total} 名を照合しました`)
+      else showToast(`${r.counts.total} 名を調べました`)
     }
     reader.onerror = () => { setBusy(false); showToast('ファイルを読めませんでした') }
     reader.readAsArrayBuffer(file)
@@ -99,11 +100,11 @@ export default function IdLookup() {
         <div style={{ fontSize: 15.5, fontWeight: 700, marginTop: 4 }}>氏名と生年月日のCSVをここにドラッグ＆ドロップ</div>
         <div style={{ fontSize: 12.5, color: 'var(--fg-3)', lineHeight: 1.8 }}>
           1行目に <b>氏名</b> と <b>生年月日</b> の見出しを入れてください（ふりがな・性別もあると精度が上がります）
-          <br />Excel（Shift_JIS）でもそのまま読めます · <b>台帳には何も書き込みません</b>
+          <br />Excel で保存した CSV もそのまま読めます · <b>台帳には何も書き込みません</b>
         </div>
         <button className="btn btn-primary" style={{ marginTop: 6 }} disabled={busy}>
           <Icon name="upload" size={15} strokeWidth={1.8} />
-          {busy ? '照合中…' : 'ファイルを選択…'}
+          {busy ? '調べています…' : 'ファイルを選択…'}
         </button>
         <input type="file" accept=".csv,text/csv" ref={fileRef} style={{ display: 'none' }}
           onChange={(e) => { onFile(e.target.files && e.target.files[0]); e.target.value = '' }} />
@@ -182,10 +183,10 @@ export default function IdLookup() {
             </table>
           </div>
 
-          <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--fg-3)', lineHeight: 1.9 }}>
-            「候補が複数」は機械では決めません。上のIDから、どの方かを人が選んでください。<br />
-            旧字体（髙→高 など）・全角半角・カタカナとひらがなの違いは、あわせて照合しています。
-          </div>
+          <Help style={{ marginTop: 12, fontSize: 12.5, lineHeight: 1.9 }} label="「候補が複数」は、上のIDからどの方かを人が選んでください">
+            「候補が複数」は機械では決めません。<br />
+            旧字体（髙→高 など）・全角半角・カタカナとひらがなの違いは、同じものとして探しています。
+          </Help>
         </>
       )}
     </div>

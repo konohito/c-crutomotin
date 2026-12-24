@@ -226,9 +226,11 @@ function WardTools({ by, onDone }) {
   return (
     <>
       <Overline style={{ margin: '16px 0 -4px' }}>{wardLabel()}の整理</Overline>
-      <Card pad style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8 }}>
-        同じ地区が 2 つの名前で並んでいると（例: 名前が変わった団体）、台帳も提出用データも 2 つに割れてしまいます。
-        ここでまとめると、地区名が 1 つに揃い、<b>旧い地区名は履歴として残ります</b>。利用者も測定も削除しません。
+      <Card pad>
+        <Help style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8 }} label={<>まとめても<b>利用者も測定も削除しません</b>（旧い地区名は履歴として残ります）</>}>
+          同じ地区が 2 つの名前で並んでいると（例: 名前が変わった団体）、台帳も提出用データも 2 つに割れてしまいます。
+          ここでまとめると、地区名が 1 つに揃います。
+        </Help>
       </Card>
 
       {issues.length === 0 && (

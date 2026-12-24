@@ -127,10 +127,10 @@ export function flagsFor(sheet) {
   D.SHEET_COLS.forEach(cid => {
     const f = sheet.fields[cid]
     if (!scripted.has(cid) && f.conf > 0 && f.conf < t) {
-      out.push({ type: 'digit', field: cid, message: '読み取り信頼度がしきい値（' + t + '%）未満の項目があります。' })
+      out.push({ type: 'digit', field: cid, message: '読み取りの確からしさが ' + t + '% 未満の項目があります。' })
     }
   })
-  if (!hasNameFlag && sheet.nameConf < t) out.push({ type: 'name', message: '氏名の読み取り信頼度が低い用紙です。照合結果を確認してください。' })
+  if (!hasNameFlag && sheet.nameConf < t) out.push({ type: 'name', message: '氏名がはっきり読み取れなかった用紙です。台帳のどなたかを確認してください。' })
   return out
 }
 export const flaggedCols = (sheet) => new Set(flagsFor(sheet).map(f => f.field).filter(Boolean))

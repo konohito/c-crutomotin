@@ -4,7 +4,7 @@ import { useStore } from '../store.jsx'
 import { wardLabel } from '../lib/db.js'
 import { districtOf } from '../lib/merge.js'
 import { compactDate } from '../lib/realdata.js'
-import { Card, Select, Overline, CheckRow } from '../ui/kit.jsx'
+import { Card, Select, Overline, CheckRow, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 
 /* 請求突き合わせ — 期間を決めて、団体ごとに「何名測定したか」を数える画面。
@@ -180,11 +180,11 @@ export default function Billing() {
           <span style={{ flex: 1 }} />
           <CheckRow on={showNames} label="氏名まで表示する" onClick={() => setShowNames(!showNames)} />
         </div>
-        <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 8, lineHeight: 1.7 }}>
-          人数は「その期間にその団体で測定した実人数」です（同じ方が期間内に 2 回測っても 1 名と数えます）。
+        <Help style={{ fontSize: 11.5, marginTop: 8 }} label="人数は「その期間にその団体で測定した実人数」です" title="人数と件数の数え方を見る">
+          同じ方が期間内に 2 回測っても 1 名と数えます。
           件数は測定の回数なので、人数と件数が食い違う団体は同じ方を 2 回測っています。
           合計の人数は団体ごとの人数を足したものです（同じ方が別の団体でも測っていれば、それぞれで数えます）。
-        </div>
+        </Help>
       </Card>
 
       {rows.length === 0 && (

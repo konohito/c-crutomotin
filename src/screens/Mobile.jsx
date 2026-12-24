@@ -50,8 +50,8 @@ function MobileDemo() {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 18 }}>
             <Step n={1} title="会場を選ぶ" desc="測定会の予定から会場を選択します" />
-            <Step n={2} title="用紙をかざして連続撮影" desc="枠に合わせると自動で検出・台形補正されます" />
-            <Step n={3} title="まとめて送信" desc="読み取りと照合は PC 側で自動実行されます" />
+            <Step n={2} title="用紙をかざして連続撮影" desc="枠に合わせると自動で用紙を見つけ、傾きを直します" />
+            <Step n={3} title="まとめて送信" desc="読み取りと台帳との照らし合わせは PC 側で自動で行われます" />
           </div>
         </Card>
         <Card style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -200,7 +200,7 @@ function MobileDemo() {
                 </div>
                 <div style={{ fontSize: 17, fontWeight: 700 }}><span className="t-num">{state.mSent}</span> 枚を送信しました</div>
                 <div style={{ fontSize: 12.5, color: 'var(--fg-3)', textAlign: 'center', lineHeight: 1.7 }}>
-                  読み取りと利用者照合は自動で実行されます。<br />結果は PC の「取り込み」画面でご確認ください。
+                  読み取りと台帳との照らし合わせは自動で行われます。<br />結果は PC の「取り込み」画面でご確認ください。
                 </div>
                 <button onClick={() => set({ mob: 'home' })}
                   style={{ height: 44, padding: '0 24px', borderRadius: 999, border: '1px solid var(--border-default)', background: '#fff', fontSize: 14, fontWeight: 600, color: 'var(--fg-1)', cursor: 'pointer', marginTop: 8 }}>
@@ -383,7 +383,7 @@ function SheetUploader() {
                 <Icon name="check" size={18} strokeWidth={2.4} /> {doneN} 枚を送信しました
               </div>
               <div style={{ fontSize: 12, color: 'var(--fg-3)', textAlign: 'center', lineHeight: 1.7 }}>
-                読み取りと台帳照合は自動で行われます。結果は PC の「取り込み」画面でご確認ください。
+                読み取りと台帳との照らし合わせは自動で行われます。結果は PC の「取り込み」画面でご確認ください。
               </div>
               <button className="btn btn-outline" onClick={startNew} style={{ marginTop: 4 }}>新しく撮影する</button>
             </div>

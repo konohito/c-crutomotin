@@ -7,7 +7,7 @@ import { wardLabel } from '../lib/db.js'
 import { districtOf } from '../lib/merge.js'
 import { compactDate } from '../lib/realdata.js'   // 測定日の書き方の揺れを吸収（2026-09-23）
 import { ctypeRows, CTYPE_ITEMS } from '../lib/ctype.js'
-import { RadioCard, CheckRow, Select, Overline } from '../ui/kit.jsx'
+import { RadioCard, CheckRow, Select, Overline, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { markOnly } from '../ui/logos'
 
@@ -598,7 +598,7 @@ export default function PdfExport() {
         )}
         {state.pdfMode === 'all' && (
           <div style={{ fontSize: 12, color: 'var(--fg-3)', lineHeight: 1.7 }}>
-            {eraOf(y)}年度 測定済の全 <span className="t-num" style={{ fontWeight: 600, color: 'var(--fg-1)' }}>{scope.length}</span> 名が対象です（プレビューは先頭 150 名。実運用では市町村ごとの分割出力を推奨します）
+            {eraOf(y)}年度 測定済の全 <span className="t-num" style={{ fontWeight: 600, color: 'var(--fg-1)' }}>{scope.length}</span> 名が対象です（プレビューは先頭 150 名。市町村ごとに分けて出すのがおすすめです）
           </div>
         )}
         <div>
@@ -613,7 +613,7 @@ export default function PdfExport() {
               <CheckRow key={k} on={state[k]} label={label} onClick={() => set({ [k]: !state[k] })} />
             ))}
           </div>
-          <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 8, lineHeight: 1.6 }}>SMI（骨格筋指数）はデータが入っている方のページにのみ掲載されます。本文の文字は印刷時 16pt 以上です。</div>
+          <Help style={{ fontSize: 11, marginTop: 8, lineHeight: 1.6 }} label="SMI（骨格筋指数）はデータが入っている方のページにのみ掲載されます">本文の文字は印刷時 16pt 以上です。</Help>
         </div>
         <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>

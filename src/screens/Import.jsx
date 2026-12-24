@@ -53,7 +53,7 @@ function LiveOcrCard() {
         </div>
         <input ref={inputRef} type="file" accept="image/*" capture="environment" onChange={onPick} style={{ display: 'none' }} />
         <button className="btn btn-primary" disabled={busy} onClick={() => inputRef.current && inputRef.current.click()}>
-          {busy ? '認識中…' : '画像を選ぶ'}
+          {busy ? '読み取り中…' : '画像を選ぶ'}
         </button>
       </div>
 
@@ -67,7 +67,7 @@ function LiveOcrCard() {
             <span style={{ fontSize: 14, fontWeight: 600 }}>{result.ocrName || '（氏名未取得）'}</span>
             {result.ocrKana && <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{result.ocrKana}</span>}
             {result.matched
-              ? <Pill bg="var(--success-50)" fg="var(--success-700)">台帳照合 OK · ID {result.userId}</Pill>
+              ? <Pill bg="var(--success-50)" fg="var(--success-700)">台帳に一致 · ID {result.userId}</Pill>
               : <Pill bg="var(--warning-50)" fg="var(--warning-700)">台帳に一致なし</Pill>}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 8, marginTop: 12 }}>
@@ -82,13 +82,13 @@ function LiveOcrCard() {
                   <div className="t-num" style={{ fontSize: 16, fontWeight: 700, color: blank ? 'var(--fg-4)' : 'var(--fg-1)' }}>
                     {blank ? '—' : fmtD(f.value, col.dec)}<span style={{ fontSize: 10, fontWeight: 400, color: 'var(--fg-4)', marginLeft: 2 }}>{col.unit}</span>
                   </div>
-                  <div className="t-num" style={{ fontSize: 10, color: low ? 'var(--warning-700)' : 'var(--fg-4)' }}>信頼度 {f.conf}%</div>
+                  <div className="t-num" style={{ fontSize: 10, color: low ? 'var(--warning-700)' : 'var(--fg-4)' }}>確からしさ {f.conf}%</div>
                 </div>
               )
             })}
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 10 }}>
-            信頼度 {CONF_THRESHOLD}% 未満の項目（黄色）は、本番フローでは自動で「要確認」に振り分けられます。
+            黄色は読み取りの確からしさが {CONF_THRESHOLD}% 未満の項目です。取り込みのときは自動で「要確認」に回ります。
           </div>
         </div>
       )}
@@ -217,7 +217,7 @@ function RecReviewModal({ rec, batchId, onClose, onDone }) {
         </div>
         {/* 測定値（読み取り結果を修正できる） */}
         <div>
-          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-2)', marginBottom: 6 }}>測定値（信頼度の低い項目は黄色。空欄 = 未測定）</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-2)', marginBottom: 6 }}>測定値（読み取りに自信がない項目は黄色。空欄 = 未測定）</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
             {D.SHEET_COLS.map(cid => {
               const col = D.COLS.find(c => c.id === cid)
@@ -560,7 +560,7 @@ function ProdImport() {
           <div style={{ minWidth: 1060 }}>
             <div className="tbl-head" style={{ display: 'grid', gridTemplateColumns: GRID, gap: 0, padding: '0 12px', height: 40, alignItems: 'center' }}>
               <div className="t-overline">No</div>
-              <div className="t-overline">氏名照合</div>
+              <div className="t-overline">氏名（台帳）</div>
               {['身長', '体重', '握力 右', '握力 左', '5m通常', '5m最大', 'TUG', '片足 右/左'].map(h => (
                 <div key={h} className="t-overline" style={{ textAlign: 'right' }}>{h}</div>
               ))}
@@ -579,7 +579,7 @@ function ProdImport() {
                   <div className="t-num" style={{ fontSize: 12, color: 'var(--fg-3)' }}>{rec.no ?? '—'}</div>
                   <div style={{ minWidth: 0, paddingRight: 8 }}>
                     <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u ? u.name : (rec.ocrName || '（氏名未取得）')}</div>
-                    <div className="t-num" style={{ fontSize: 11, color: u ? 'var(--fg-3)' : 'var(--danger-700)' }}>{u ? `ID ${u.id} · 照合 OK` : '台帳に一致なし'}</div>
+                    <div className="t-num" style={{ fontSize: 11, color: u ? 'var(--fg-3)' : 'var(--danger-700)' }}>{u ? `ID ${u.id} · 台帳に一致` : '台帳に一致なし'}</div>
                   </div>
                   {rec.kcl ? (
                     <div style={{ gridColumn: '3 / 11', display: 'flex', alignItems: 'center', gap: 10, padding: '5px 6px', minWidth: 0 }}>
@@ -933,7 +933,7 @@ function DemoImport() {
           <div style={{ minWidth: 1060 }}>
           <div className="tbl-head" style={{ display: 'grid', gridTemplateColumns: GRID, gap: 0, padding: '0 12px', height: 40, alignItems: 'center' }}>
             <div className="t-overline">No</div>
-            <div className="t-overline">氏名照合</div>
+            <div className="t-overline">氏名（台帳）</div>
             {['5m歩行', '片足 右', '片足 左', '握力 右', '握力 左', 'TUG', '身長', '体重'].map(h => (
               <div key={h} className="t-overline" style={{ textAlign: 'right' }}>{h}</div>
             ))}
@@ -959,7 +959,7 @@ function DemoImport() {
                     {nameFlag && !res ? sh.ocrName : (u ? u.name : sh.ocrName)}
                   </div>
                   <div className="t-num" style={{ fontSize: 11, color: nameFlag && !res ? 'var(--danger-700)' : 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {nameFlag && !res ? '照合エラー · 信頼度 ' + sh.nameConf + '%' : 'ID ' + ((res && res.userId) || sh.userId) + (res ? ' · 修正済' : ' · 照合 ' + sh.nameConf + '%')}
+                    {nameFlag && !res ? '台帳に一致なし · 確からしさ ' + sh.nameConf + '%' : 'ID ' + ((res && res.userId) || sh.userId) + (res ? ' · 修正済' : ' · 確からしさ ' + sh.nameConf + '%')}
                   </div>
                 </div>
                 {D.SHEET_COLS.map(cid => {

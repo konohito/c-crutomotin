@@ -8,7 +8,7 @@ import { planUserDeletion, deleteUser } from '../lib/deletion.js'
 import { wardLabel } from '../lib/db.js'
 import { useAuth } from '../ui/AuthGate.jsx'
 import { useChartWidth, ChartDots, YearFmtSwitch, yearLabel, AxisFrame } from '../ui/chart.jsx'
-import { Card, Select } from '../ui/kit.jsx'
+import { Card, Select, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { failText } from '../lib/errmsg.js'
 
@@ -351,7 +351,7 @@ export default function Detail() {
                   )
                 })}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 8, lineHeight: 1.6 }}>SMI 男性 7.0 / 女性 5.7 kg/m² 未満は筋肉量低下（サルコペニア）の指標。体組成計の書き出し CSV から取り込めます。</div>
+              <Help style={{ fontSize: 11, marginTop: 8, lineHeight: 1.6 }} label="SMI 男性 7.0 / 女性 5.7 kg/m² 未満は筋肉量低下（サルコペニア）の指標">体組成計から書き出した CSV から取り込めます。</Help>
             </Card>
           )}
 

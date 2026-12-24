@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Motion — ログイン前の画面（ログイン／読み込み中／権限なし）の見た目
+   Motion — ログイン前後の画面（ログイン／読み込み中／権限なし／台帳を読めない／アプリ全体のエラー）の見た目
    - 白に近い面に、前のめりの太い斜体の名前が左から走り込む。絵・動きは無い
    - 業務画面の CSS とぶつからないよう、すべて mlg- で始める
    - 書体は index.html で読み込む Barlow Condensed（名前）と Zen Kaku Gothic New（本文）。
@@ -250,6 +250,44 @@
   font-size: 14px;
   line-height: 1.9;
   color: var(--mlg-sub);
+}
+
+.mlg-p b { font-weight: 700; color: var(--mlg-ink); }
+/* 読めなかった理由などの小さな添え書き（文の下・ボタンの上） */
+.mlg-note {
+  margin: -16px 0 26px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--mlg-sub);
+  overflow-wrap: anywhere;
+}
+/* 2つめのボタン（ログアウトなど）：枠だけ。1つめのすぐ下に置く */
+.mlg-btn.mlg-btn-sub {
+  margin-top: 12px;
+  border: 1px solid var(--mlg-ink);
+  background: transparent;
+  color: var(--mlg-ink);
+}
+/* 「くわしく」：押したときだけ開く。英語のエラー文はこの中 */
+.mlg-more { margin: 18px 0 0; }
+.mlg-more > summary {
+  min-height: 44px;
+  padding: 11px 0;
+  font-size: 12px;
+  color: var(--mlg-sub);
+  cursor: pointer;
+}
+.mlg .mlg-more > summary:focus-visible { outline: 2px solid var(--mlg-ink); outline-offset: 3px; }
+.mlg-more > pre {
+  margin: 4px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--mlg-line);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--mlg-sub);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* ---- 名前と入力が横に並びきらない幅：名前を上、入力を下へ ---- */
