@@ -129,7 +129,11 @@ async function reissueStaffPassword(deps, { auth, data }) {
     deps.log({ action: 'staff.reissue.failed', caller, target })
     fail('unavailable', 'パスワードを作り直せませんでした。もう一度「パスワードを再発行」を押してください。')
   }
-  try { await deps.auth.revokeRefreshTokens(target) } catch { deps.log({ action: 'staff.reissue.revoke_failed', caller, target }) }
+  /* ★ログインを切れなかったときは、作り直したパスワードを渡さない（以前の券のまま変更されるのを防ぐ。印は立ったまま＝閉じる側） */
+  try { await deps.auth.revokeRefreshTokens(target) } catch {
+    deps.log({ action: 'staff.reissue.revoke_failed', caller, target })
+    fail('unavailable', 'パスワードを作り直せませんでした。もう一度「パスワードを再発行」を押してください。')
+  }
   /* ★2026-12-24 作り直したこと（だれが・だれのを・いつ）を消えない記録に残す。staff 文書の pwIssuedBy・pwIssuedAt は
        次の再発行で上書きされるので、別の入れ物に1件ずつ足す（書くのはサーバーだけ・画面からは読むだけ）。
        記録だけ失敗しても再発行そのものは済んでいるので、ログに残して続ける。 */
@@ -157,6 +161,20 @@ async function changeFirstPassword(deps, { auth, data }) {
   if (!canChangeFromSource(snap.data())) {
     deps.log({ action: 'staff.firstpw.need_reissue', uid })
     fail('failed-precondition', 'パスワードの再発行が必要です。発行できる職員に「パスワードを再発行」を頼んでください。')
+  }
+  /* ★2026-12-24 点検（レビュー）：そのログインが「作り直した初めのパスワード」で行われたことも確かめる。
+       作り直したあとは必ずログインを切る（tokensValidAfterTime が新しくなる）。それより前のログイン（以前のパスワードで入って
+       手元に持っていた券）では変えさせない。onCall は券の取り消しを見ないので、ここで比べる。読めないときは断る（閉じる側） */
+  let validSinceMs = NaN
+  try {
+    const u = await deps.auth.getUser(uid)
+    validSinceMs = Date.parse(u && u.tokensValidAfterTime)
+  } catch (e) {
+    fail('unavailable', '確認できませんでした。時間をおいてお試しください。')
+  }
+  if (!Number.isFinite(validSinceMs) || at * 1000 <= validSinceMs) {
+    deps.log({ action: 'staff.firstpw.stale_login', uid })
+    fail('permission-denied', 'もう一度いまのパスワードを入れてからお試しください。')
   }
   const pw = data && data.newPassword
   if (typeof pw !== 'string' || pwLength(pw) < FIRST_PW_MIN) fail('invalid-argument', `新しいパスワードは${FIRST_PW_MIN}文字以上にしてください。`)

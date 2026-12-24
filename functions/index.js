@@ -208,10 +208,13 @@ exports.changeFirstPassword = wrapCall(staffAccounts.changeFirstPassword)
    本体は src/portal-profile.js。台帳が変わるたびに写し直す（同期の責任はここ1か所）。
    ★台帳を直すのは画面のあちこち（保存・取り込み・統合・測定の索引）なので、画面の側では写さない。
    ★写しが同じなら書かない（無駄な書き込みと、関数の呼び返しをしない）。 */
-exports.syncPortalProfile = onDocumentWritten({ document: 'users/{userId}', memory: '256MiB', timeoutSeconds: 30 }, async (event) => {
-  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null
-  const next = portalProfileOf(after)
-  const ref = admin.firestore().doc('portalProfiles/' + event.params.userId)
+/* ★届いた知らせの中身（event.data.after）では写さない。知らせは順番どおりに届くとは限らず、古い中身で上書きしたり、
+     消した人の写しをよみがえらせたりする。いまの台帳を読み直して、その中身で写す（何度動いても同じ結果）。失敗したら再試行する */
+exports.syncPortalProfile = onDocumentWritten({ document: 'users/{userId}', memory: '256MiB', timeoutSeconds: 30, retry: true }, async (event) => {
+  const db = admin.firestore()
+  const now = await db.doc('users/' + event.params.userId).get()
+  const next = portalProfileOf(now.exists ? now.data() : null)
+  const ref = db.doc('portalProfiles/' + event.params.userId)
   const cur = await ref.get()
   if (!next) { if (cur.exists) await ref.delete(); return }
   const { syncedAt: _s, ...curData } = cur.exists ? cur.data() : {}

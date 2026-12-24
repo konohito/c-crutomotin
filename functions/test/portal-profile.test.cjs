@@ -15,6 +15,11 @@ check('手帳を発行していない人は写さない（写しを消す）', p
 check('台帳から消した人は写しを消す', portalProfileOf(null) === null)
 check('無い項目は書かない（undefined を置かない）', !('kana' in p))
 check('同じなら同じ', sameProfile(portalProfileOf(u), portalProfileOf({ ...u, memos: [] })))
+check('項目の並びだけ違うものは同じ（入れ子も）', sameProfile({ a: 1, portal: { x: 1, y: 2 } }, { portal: { y: 2, x: 1 }, a: 1 }))
+check('中身が違えば違う', !sameProfile({ a: 1 }, { a: 2 }) && !sameProfile({ a: [1, 2] }, { a: [2, 1] }))
+check('写すときは知らせの中身ではなく、いまの台帳を読み直す（順番が前後しても古い中身で上書きしない）',
+  /db\.doc\('users\/' \+ event\.params\.userId\)\.get\(\)/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'index.js'), 'utf8'))
+  && !/event\.data\.after/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'index.js'), 'utf8').split('exports.syncPortalProfile')[1]))
 /* 手帳の画面（toEngineUser）が読む台帳の項目のうち、写しに無いものは職員だけの項目であること＝本人の画面の表示が変わらない */
 const RD = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'lib', 'realdata.js'), 'utf8')
 const body = RD.slice(RD.indexOf('export function toEngineUser'), RD.indexOf('\n}\n', RD.indexOf('export function toEngineUser')))

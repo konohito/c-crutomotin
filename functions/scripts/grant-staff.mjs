@@ -37,6 +37,12 @@ admin.initializeApp({ projectId })
 async function main() {
   const user = await admin.auth().getUserByEmail(email)
   const ref = admin.firestore().collection('staff').doc(user.uid)
+  /* ★手帳の利用者は職員にしない（issueStaffAccount と同じ断り方。パスワードを作り直すので、ここで必ず止める） */
+  if (!revoke) {
+    if (String(email).trim().toLowerCase().endsWith('@techo.cruto-motion.app') || (await admin.firestore().doc('portalUsers/' + user.uid).get()).exists) {
+      console.error('このアカウントは手帳の利用者のものなので、職員にはできません。何もしていません。'); process.exit(1)
+    }
+  }
   if (revoke) {
     await ref.delete()
     console.log(`承認を解除しました: ${email} (uid=${user.uid})`)

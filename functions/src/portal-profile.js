@@ -14,6 +14,11 @@ function portalProfileOf(userData) {
   for (const k of PORTAL_FIELDS) if (userData[k] !== undefined) out[k] = userData[k]
   return out
 }
-const sameProfile = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+/* 項目の並び（入れ子も）に依らずに比べる。Firestore から読んだ中身の並びは、写すときの並びと同じとは限らない */
+const canon = (v) => Array.isArray(v) ? v.map(canon)
+  : v && typeof v === 'object' && !(typeof v.toMillis === 'function')
+    ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]))
+    : v && typeof v.toMillis === 'function' ? { _ts: v.toMillis() } : v
+const sameProfile = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b))
 
 module.exports = { PORTAL_FIELDS, portalProfileOf, sameProfile }

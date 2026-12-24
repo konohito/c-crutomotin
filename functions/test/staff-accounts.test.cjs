@@ -20,7 +20,8 @@ function fake({ docs = {}, users = {} } = {}) {
   const accounts = new Map(Object.entries(users)) // email -> uid
   const calls = []
   const logs = []
-  const failures = { set: false, updateUser: false }
+  const failures = { set: false, updateUser: false, revoke: false }
+  const validSince = {}
   let n = 0
   const db = {
     doc: (p) => ({
@@ -39,11 +40,13 @@ function fake({ docs = {}, users = {} } = {}) {
     },
     createUser: async ({ email }) => { const uid = 'new' + (++n); accounts.set(email, uid); calls.push(['createUser', uid]); return { uid } },
     updateUser: async (uid, v) => { calls.push(['updateUser', uid, Object.keys(v)]); if (failures.updateUser) throw Object.assign(new Error('x'), { code: 'auth/x' }) },
-    revokeRefreshTokens: async (uid) => { calls.push(['revoke', uid]) },
+    revokeRefreshTokens: async (uid) => { calls.push(['revoke', uid]); if (failures.revoke) throw new Error('rv') },
+    /* ログインを切った時刻（既定は NOW-60 秒＝tok の auth_time NOW-30 より前） */
+    getUser: async (uid) => ({ uid, tokensValidAfterTime: new Date((validSince[uid] ?? NOW - 60) * 1000).toUTCString() }),
     deleteUser: async (uid) => { calls.push(['deleteUser', uid]) },
   }
   const deps = { db, auth, now: () => 'TS', nowSec: () => NOW, log: (o) => logs.push(JSON.stringify(o)) }
-  return { deps, store, calls, logs, failures }
+  return { deps, store, calls, logs, failures, validSince }
 }
 async function rejects(p) { try { await p; return null } catch (e) { return e } }
 
@@ -120,6 +123,19 @@ const MARKED = { 'staff/me': { email: 'me@example.test', mustChangePassword: tru
       check(`出どころ ${src || '（なし）'} の印では変えられない・何も書かない`, e && e.code === 'failed-precondition' && /再発行/.test(e.message)
         && !f.calls.some((c) => c[0] === 'updateUser' || c[0] === 'set') && f.store.get('staff/me').mustChangePassword === true)
     }
+    /* ★作り直す前のログイン（以前のパスワードで入って持っていた券）では、出どころが reissue でも変えられない */
+    f = fake({ docs: { 'staff/me': { email: 'me@example.test', mustChangePassword: true, mustChangeSource: 'reissue' } } })
+    f.validSince.me = NOW - 10   // 再発行（ログインを切った）のあと。券の auth_time は NOW-30
+    e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } }))
+    check('再発行より前のログインの券では変えられない・何も書かない', e && e.code === 'permission-denied' && !f.calls.some((c) => c[0] === 'updateUser' || c[0] === 'set'))
+    f = fake({ docs: { 'staff/me': { email: 'me@example.test', mustChangePassword: true, mustChangeSource: 'reissue' } } })
+    f.validSince.me = NOW - 30
+    e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } }))
+    check('ログインを切ったのと同じ秒のログインも断る', e && e.code === 'permission-denied')
+    f = fake({ docs: { ...READY, 'staff/t': { email: 't@example.test', name: '架空 相手', mustChangePassword: false } } })
+    f.failures.revoke = true
+    e = await rejects(S.reissueStaffPassword(f.deps, { auth: tok('me'), data: { uid: 't' } }))
+    check('再発行でログインを切れなければ、パスワードを渡さない（印は立ったまま）', e && e.code === 'unavailable' && !('password' in (e || {})) && f.store.get('staff/t').mustChangePassword === true)
     for (const src of ['issue', 'reissue', 'grant-staff']) {
       f = fake({ docs: { 'staff/me': { email: 'me@example.test', mustChangePassword: true, mustChangeSource: src } } })
       const ok = await S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } })

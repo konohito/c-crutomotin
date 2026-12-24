@@ -99,9 +99,10 @@ async function backfill() {
   const count = { all: snap.size, noAccount: 0, already: 0, doneHere: 0, changedSelf: 0, unknown: 0, target: 0, wrote: 0, failed: 0, skippedChanged: 0 }
   const uids = snap.docs.map((d) => d.id)
   const exists = new Set()
+  const disabled = new Set() // 止めたアカウントは再発行できる人に数えない
   for (let i = 0; i < uids.length; i += 100) {
     const r = await admin.auth().getUsers(uids.slice(i, i + 100).map((uid) => ({ uid })))
-    for (const u of r.users) exists.add(u.uid)
+    for (const u of r.users) { exists.add(u.uid); if (u.disabled) disabled.add(u.uid) }
   }
   const times = await passwordTimes(uids.filter((u) => exists.has(u)))
   const targets = []
@@ -121,7 +122,7 @@ async function backfill() {
   }
   count.target = targets.length
   const targetIds = new Set(targets.map((d) => d.id))
-  const readyLeft = snap.docs.filter((d) => exists.has(d.id) && (d.data() || {}).mustChangePassword !== true && !targetIds.has(d.id)).length
+  const readyLeft = snap.docs.filter((d) => exists.has(d.id) && !disabled.has(d.id) && (d.data() || {}).mustChangePassword !== true && !targetIds.has(d.id)).length
   console.log(`staff ${count.all} 件 / 付ける ${count.target} 件`)
   console.log(`  外した: アカウントなし ${count.noAccount} / すでに印あり ${count.already} / この仕組みで変更済み ${count.doneHere} / 自分で変えた ${count.skippedChanged}${args.includeChanged ? '（--include-changed なので含めた: ' + count.changedSelf + '）' : ''}`)
   console.log(`  うち、パスワードを変えた時刻が取れず「判定できない」ので付ける側に入れた: ${count.unknown}`)
