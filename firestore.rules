@@ -32,6 +32,12 @@ service cloud.firestore {
 
     // 職員許可リスト。承認済み職員はアプリの「職員管理」で一覧・追加・解除できる（全員同権限）。
     // 最初の 1 人だけは CLI(grant-staff.mjs / Admin SDK)で承認する（ルールをすり抜ける）。
+    /* ★2026-12-24 パスワードの再発行の記録（だれが・だれのを・いつ）。書くのはサーバーの reissueStaffPassword だけ。
+         承認済みの職員は読める（全員同じ権限）。直す・消すは誰もできない。 */
+    match /pwReissueLog/{id} {
+      allow read: if isStaff();
+      allow write: if false;
+    }
     match /staff/{uid} {
       // 本人は印があっても自分の1件を読める（変更の画面に回すため）
       allow read: if isStaff() || (request.auth != null && request.auth.uid == uid);

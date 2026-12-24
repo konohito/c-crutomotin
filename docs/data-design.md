@@ -405,3 +405,7 @@ Functions（エミュレータではなく偽物の `db` / `auth` を渡す単�
 - **N4（自分で変えた人の判定）**: Identity Toolkit の `accounts:lookup` の `passwordUpdatedAt` と `createdAt` の差が60秒を超える人を外す。取れない人は付ける側（件数を別に出す）。エミュレータでは、パスワードを持たせて取り込んだアカウントにだけこの時刻が付くことを確かめた（本番で返るかは、下見のときに件数で確かめる）。
 - **印付けスクリプト**: `functions/scripts/flag-staff-must-change.mjs`（既定は下見・`--write`・`--project cruto-motion` 以外では止まる・エミュレータでは `demo-` だけ・知らない引数で止まる・控えは `~/cruto-data-archive/`・書く直前にトランザクションで読み直す・`--revert`）。**用意しただけで実行していない。** `grant-staff.mjs` は既定で印を付ける（`--no-must-change` で付けない）。
 - **検査**: `scripts/check-rules-firstpw.mjs`（Firestore・Storage・Auth のエミュレータ・138件。§12 の 1〜17 と印付けスクリプト）を `check.yml` に足した（Java 21・firebase CLI）。`@firebase/rules-unit-testing` は使わず、ほかのリポジトリと同じく REST に署名なしの券を載せる作りにした（依存を増やさない）。§5 の「Storage エミュレータはクロスサービスに対応していない」は、firebase-tools 15 では対応していた（`firestore.get` まで含めて動いた）。わざと印の判定を外すと 39 件落ちる。`functions/test/staff-accounts.test.cjs`（42件・§12 の 18〜24）を `npm test` に足した。`scripts/check-rules-staff.mjs` に3か所の印・staff の作成と更新・関数の export の字面の検査を足した。`src/lib/staffReapprove.test.mjs` は新しい作り（サーバーが作る・画面は預からない）に書き直した。
+
+### 15-追加. 再発行の記録と本人への知らせ（2026-12-24・発注者確定）
+- 再発行できる人は今と同じ（承認済みで変更を済ませた職員なら誰でも）。そのかわり、作り直したこと（だれが＝by・だれのを＝target・いつ＝at）を `pwReissueLog/{時刻_対象uid}` に1件ずつ足す。書くのはサーバーの `reissueStaffPassword` だけ（ルールは read: 承認済みの職員／write: false）。パスワードの値は入れない。staff 文書の `pwIssuedBy`・`pwIssuedAt` は次の再発行で上書きされるので、消えない記録は別の入れ物にした。
+- 作り直された本人には、次のログインの変更の画面に「パスワードが再発行されました。」と1行出す（`staff.mustChangeSource === 'reissue'` のとき。解除済みの方の承認し直しも同じ扱い）。

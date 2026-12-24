@@ -8,7 +8,7 @@ import { errText } from '../lib/errmsg.js'
    ★ここから先へは進めない（台帳の読み込み・業務画面は、変え終えてから）。ログアウトはできる。
    ★見た目はログイン画面と同じ枠（login.css の mlg）。長い説明はヘルプ（?）に畳む。
    ★変えられたら onDone を呼ぶ（AuthGate が自分の staff を読み直して先へ進む）。 */
-export default function FirstPassword({ onDone }) {
+export default function FirstPassword({ onDone, reissued = false }) {
   const [f, setF] = useState({ cur: '', next: '', next2: '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -35,7 +35,8 @@ export default function FirstPassword({ onDone }) {
       <h1 className="mlg-giant">Motion</h1>
       <form className="mlg-body" onSubmit={submit}>
         <p className="mlg-h">新しいパスワードに変えてください</p>
-        <p className="mlg-p">はじめてのログインです。{FIRST_PW_MIN}文字以上の新しいパスワードに変えてから使えます。</p>
+        {reissued ? <p className="mlg-p" data-reissued="1">パスワードが再発行されました。</p> : null}
+        <p className="mlg-p">{reissued ? '' : 'はじめてのログインです。'}{FIRST_PW_MIN}文字以上の新しいパスワードに変えてから使えます。</p>
         <label className="mlg-field">
           <span className="mlg-label">いまのパスワード</span>
           <input className="mlg-input" type="password" autoComplete="current-password" value={f.cur} onChange={upd('cur')} />

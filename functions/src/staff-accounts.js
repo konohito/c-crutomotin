@@ -128,6 +128,14 @@ async function reissueStaffPassword(deps, { auth, data }) {
     fail('unavailable', 'パスワードを作り直せませんでした。もう一度「パスワードを再発行」を押してください。')
   }
   try { await deps.auth.revokeRefreshTokens(target) } catch { deps.log({ action: 'staff.reissue.revoke_failed', caller, target }) }
+  /* ★2026-12-24 作り直したこと（だれが・だれのを・いつ）を消えない記録に残す。staff 文書の pwIssuedBy・pwIssuedAt は
+       次の再発行で上書きされるので、別の入れ物に1件ずつ足す（書くのはサーバーだけ・画面からは読むだけ）。
+       記録だけ失敗しても再発行そのものは済んでいるので、ログに残して続ける。 */
+  try {
+    const at = deps.now()
+    const id = `${String(+new Date(at) || Date.now())}_${target}`
+    await deps.db.doc('pwReissueLog/' + id).set({ target, by: caller, at, source: 'reissue' })
+  } catch { deps.log({ action: 'staff.reissue.log_failed', caller, target }) }
   deps.log({ action: 'staff.reissue', caller, target })
   return { ok: true, password }
 }

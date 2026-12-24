@@ -81,7 +81,7 @@ function RealDataBoot({ user, children }) {
   }, [user, gateTries])
   if (gate === null) return <AuthSplash label="確認しています…" />
   if (gate === 'error') return <LoadFailed message="" onRetry={() => setGateTries((n) => n + 1)} />
-  if (gate === 'must') return <FirstPassword onDone={() => setGateTries((n) => n + 1)} />
+  if (gate === 'must' || gate === 'must-reissued') return <FirstPassword reissued={gate === 'must-reissued'} onDone={() => setGateTries((n) => n + 1)} />
   return <RealDataBody user={user}>{children}</RealDataBody>
 }
 

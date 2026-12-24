@@ -36,7 +36,10 @@ export async function getOwnStaffGate(uid) {
     const { fs, db } = await getFs()
     const snap = await fs.getDoc(fs.doc(db, 'staff', uid))
     if (!snap.exists()) return 'none'
-    return snap.data().mustChangePassword === true ? 'must' : 'ok'
+    const d = snap.data()
+    // ★2026-12-24 ほかの職員がパスワードを作り直した人には、変更の画面に1行だけそう出す（'must-reissued'）
+    if (d.mustChangePassword !== true) return 'ok'
+    return d.mustChangeSource === 'reissue' ? 'must-reissued' : 'must'
   } catch (e) {
     console.error('getOwnStaffGate failed:', e && e.code)
     return 'error'

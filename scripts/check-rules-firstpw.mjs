@@ -120,6 +120,7 @@ const DATA = {
   'walkins/w1': { walkinStatus: 'pending' }, 'config/cert': { org: '架空' }, 'events/e1': { title: '架空' },
   'merges/g1': { status: 'done' }, 'techo/u1': { goal: '架空' }, 'techo/u1/logs/l1': { date: '2026-12-24' },
   'deletionLogs/d1': { what: '架空' },
+  'pwReissueLog/x1': { target: 'B', by: 'C', at: 1 },   // ★2026-12-24 再発行の記録
 }
 for (const [p, d] of Object.entries(DATA)) await seed(p, d)
 { const s = await upload('sheets/b1/1.jpg', 'owner'); if (!allowed(s)) throw new Error('下ごしらえに失敗 sheets: ' + s) }
@@ -145,6 +146,8 @@ is(await download('sheets/b1/1.jpg', 'A'), 403, 'A：用紙の画像を読めな
 is(await upload('sheets/b1/a.jpg', 'A'), 403, 'A：用紙の画像を上げられない')
 is(await removeObj('sheets/b1/1.jpg', 'A'), 403, 'A：用紙の画像を消せない')
 
+is(await set('pwReissueLog/x2', { target: 'B', by: 'A', at: 1 }, 'B'), 403, 'B：再発行の記録は画面から書けない（サーバーだけ）')
+is(await set('pwReissueLog/x1', { target: 'B', by: 'B', at: 1 }, 'B'), 403, 'B：再発行の記録を書き換えられない')
 console.log('== 6〜11. 印の無い職員 B（前の形・壊れた値も） ==')
 for (const u of ['B', 'B0', 'Bt']) {
   for (const p of Object.keys(DATA)) is(await get(p, u), 200, `${u}：${p} を読める`)

@@ -159,6 +159,9 @@ const MARKED = { 'staff/me': { email: 'me@example.test', mustChangePassword: tru
     const t = f.store.get('staff/t')
     check('再発行は失効させて印を立てる', f.calls.some((c) => c[0] === 'revoke' && c[1] === 't') && t.mustChangePassword === true && t.mustChangeSource === 'reissue' && t.name === '架空 相手')
     check('再発行のパスワードはログに出ない', !f.logs.join('').includes(r.password))
+    const logKeys = [...f.store.keys()].filter((k) => k.startsWith('pwReissueLog/'))
+    const lg = logKeys.length === 1 ? f.store.get(logKeys[0]) : null
+    check('再発行の記録（だれが・だれのを・いつ）が別の入れ物に残る', !!lg && lg.by === 'me' && lg.target === 't' && lg.at === 'TS' && !JSON.stringify(lg).includes(r.password))
     /* ★印を先に書く：印の書き込みで落ちたら、パスワードは変えない（誰も知らないパスワードに変わったまま入れなくならない） */
     const iSet = f.calls.findIndex((c) => c[0] === 'set' && c[1] === 'staff/t'), iUpd = f.calls.findIndex((c) => c[0] === 'updateUser' && c[1] === 't')
     check('再発行は印を先に立ててからパスワードを変える', iSet >= 0 && iUpd > iSet)
