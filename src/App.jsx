@@ -115,7 +115,7 @@ function Sidebar() {
     <aside className={`sidebar noprint${state.navOpen ? ' open' : ''}`}>
       <div className="sidebar-brand">
         <img src={horizontalOrange} alt="Cruto" style={{ height: 34, display: 'block' }} />
-        <div className="t-display" style={{ fontSize: 14, letterSpacing: '0.05em', color: 'var(--slate-800)', background: 'var(--slate-100)', borderRadius: 5, padding: '1px 7px 2px 6px' }}>motion</div>
+        <div className="t-display" style={{ fontSize: 14, letterSpacing: '0.05em', color: 'var(--slate-800)', background: 'var(--slate-100)', borderRadius: 5, padding: '1px 7px 2px 6px' }}>Motion</div>
       </div>
       <nav className="sidebar-nav">
         <div className="t-overline" style={{ padding: '4px 12px 6px' }}>業務</div>
