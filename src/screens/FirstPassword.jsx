@@ -59,7 +59,7 @@ export default function FirstPassword({ onDone }) {
         <details className="mlg-q">
           <summary aria-label="パスワードの決め方の説明を開く"><span aria-hidden="true">?</span></summary>
           <p className="mlg-q-pop">
-            言葉をいくつかつないだものにすると、長くても覚えやすくなります。ほかの人と同じもの、以前配られたものは使えません。
+            言葉をいくつかつないだものにすると、長くても覚えやすくなります。以前配られたものは使えません。
             いまのパスワードが分からないときは、パスワードを発行した職員に「パスワードを再発行」を頼んでください。
           </p>
         </details>

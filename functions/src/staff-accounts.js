@@ -82,7 +82,12 @@ async function issueStaffAccount(deps, { auth, data }) {
     await deps.auth.revokeRefreshTokens(uid)
     reused = true
   } else {
-    const u = await deps.auth.createUser({ email, password })
+    let u
+    try { u = await deps.auth.createUser({ email, password }) } catch (e) {
+      // 同じメールアドレスを同時に追加したとき（先に見たときは無かった）
+      if (e && e.code === 'auth/email-already-exists') fail('already-exists', 'このメールアドレスはたったいま別の方が追加しました。一覧を開き直して確かめてください。')
+      throw e
+    }
     uid = u.uid
     created = true
   }
@@ -112,9 +117,17 @@ async function reissueStaffPassword(deps, { auth, data }) {
   const snap = await deps.db.doc('staff/' + target).get()
   if (!snap.exists) fail('not-found', 'この方は承認されていません。')
   const password = generateInitialPassword()
-  await deps.auth.updateUser(target, { password })
-  await deps.auth.revokeRefreshTokens(target)
-  await deps.db.doc('staff/' + target).set(issuedMark(deps, caller, 'reissue'), { merge: true })
+  /* ★印を先に立てる。あとの段で落ちても「印あり・パスワードはそのまま」で閉じる側に倒れる
+       （前はパスワードを変えてから印を書いていたので、印の書き込みで落ちると、誰も知らないパスワードに
+        変わったまま印も立たず、本人が入れなくなった） */
+  try {
+    await deps.db.doc('staff/' + target).set(issuedMark(deps, caller, 'reissue'), { merge: true })
+    await deps.auth.updateUser(target, { password })
+  } catch (e) {
+    deps.log({ action: 'staff.reissue.failed', caller, target })
+    fail('unavailable', 'パスワードを作り直せませんでした。もう一度「パスワードを再発行」を押してください。')
+  }
+  try { await deps.auth.revokeRefreshTokens(target) } catch { deps.log({ action: 'staff.reissue.revoke_failed', caller, target }) }
   deps.log({ action: 'staff.reissue', caller, target })
   return { ok: true, password }
 }

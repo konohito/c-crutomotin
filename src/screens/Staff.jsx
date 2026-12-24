@@ -127,7 +127,7 @@ export default function Staff() {
                 <div style={{ minWidth: 0 }}>
                   {editing ? (
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input className="field" style={{ height: 32, fontSize: 13 }} value={edit.name} autoFocus placeholder="氏名（例: 山田 太郎）"
+                      <input className="field" style={{ height: 32, fontSize: 13 }} value={edit.name} autoFocus maxLength={60} placeholder="氏名（例: 山田 太郎）"
                         onChange={(e) => setEdit(v => ({ ...v, name: e.target.value }))}
                         onKeyDown={(e) => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setEdit({ uid: null, name: '' }) }} />
                       <button className="btn btn-primary btn-sm" onClick={saveName}>保存</button>
