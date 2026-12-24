@@ -6,7 +6,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const S = require('../src/staff-accounts')
-const { FIRST_PW_MIN, pwLength, isMarked, CHANGEABLE_SOURCES, canChangeFromSource } = require('../src/first-password')
+const { FIRST_PW_MIN, pwLength, isMarked, RECREATED_SOURCES, isRecreated } = require('../src/first-password')
 const { WEAK_PW_SHA256, isWeakPassword } = require('../src/weak-passwords')
 
 let pass = 0, fail = 0
@@ -20,7 +20,7 @@ function fake({ docs = {}, users = {} } = {}) {
   const accounts = new Map(Object.entries(users)) // email -> uid
   const calls = []
   const logs = []
-  const failures = { set: false, updateUser: false, revoke: false }
+  const failures = { set: false, updateUser: false, revoke: false, getUser: false }
   const validSince = {}
   let n = 0
   const db = {
@@ -42,7 +42,12 @@ function fake({ docs = {}, users = {} } = {}) {
     updateUser: async (uid, v) => { calls.push(['updateUser', uid, Object.keys(v)]); if (failures.updateUser) throw Object.assign(new Error('x'), { code: 'auth/x' }) },
     revokeRefreshTokens: async (uid) => { calls.push(['revoke', uid]); if (failures.revoke) throw new Error('rv') },
     /* ログインを切った時刻（既定は NOW-60 秒＝tok の auth_time NOW-30 より前） */
-    getUser: async (uid) => ({ uid, tokensValidAfterTime: new Date((validSince[uid] ?? NOW - 60) * 1000).toUTCString() }),
+    /* validSince[uid] が null なら tokensValidAfterTime を持たない人（ログインを一度も切っていない人の形）。getUserFails で読めない */
+    getUser: async (uid) => {
+      if (failures.getUser) throw new Error('gu')
+      const v = validSince[uid] === undefined ? NOW - 60 : validSince[uid]
+      return v === null ? { uid } : { uid, tokensValidAfterTime: new Date(v * 1000).toUTCString() }
+    },
     deleteUser: async (uid) => { calls.push(['deleteUser', uid]) },
   }
   const deps = { db, auth, now: () => 'TS', nowSec: () => NOW, log: (o) => logs.push(JSON.stringify(o)) }
@@ -66,13 +71,14 @@ const MARKED = { 'staff/me': { email: 'me@example.test', mustChangePassword: tru
   }
   const FRONT = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'lib', 'first-password.js'), 'utf8')
   check('画面の写しの 16 がサーバーと同じ', new RegExp(`FIRST_PW_MIN = ${FIRST_PW_MIN}\\b`).test(FRONT))
-  /* ★2026-12-24 点検 M-1 */
-  check('画面の写しの「変更を通す印の出どころ」がサーバーと同じ',
-    FRONT.includes(`CHANGEABLE_SOURCES = ${JSON.stringify(CHANGEABLE_SOURCES).replace(/"/g, "'").replace(/,/g, ', ')}`))
-  check('変更を通す出どころは 発行・再発行・grant-staff だけ（印付けスクリプト・出どころなしは通さない）',
-    JSON.stringify(CHANGEABLE_SOURCES) === JSON.stringify(['issue', 'reissue', 'grant-staff'])
-    && !canChangeFromSource({ mustChangePassword: true, mustChangeSource: 'backfill-20261224' })
-    && !canChangeFromSource({ mustChangePassword: true }) && !canChangeFromSource(null))
+  /* ★2026-12-24 発注者の決定：出どころで変更を断らない。作り直した印（ログインを切る印）だけを見分ける */
+  check('作り直した印は 発行・再発行・grant-staff（印付けスクリプト・出どころなしは含めない）',
+    JSON.stringify(RECREATED_SOURCES) === JSON.stringify(['issue', 'reissue', 'grant-staff'])
+    && !isRecreated({ mustChangePassword: true, mustChangeSource: 'backfill-20261224' })
+    && !isRecreated({ mustChangePassword: true }) && !isRecreated(null))
+  check('画面は出どころで行き先を分けない（再発行を頼む案内は無い）', !/CHANGEABLE_SOURCES|must-ask|needReissue/.test(
+    ['src/lib/first-password.js', 'src/lib/staffAccounts.js', 'src/ui/AuthGate.jsx', 'src/screens/FirstPassword.jsx']
+      .map((f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8')).join('\n')))
 
   /* ---- 18・19 changeFirstPassword ---- */
   {
@@ -115,13 +121,38 @@ const MARKED = { 'staff/me': { email: 'me@example.test', mustChangePassword: tru
     f = fake({ docs: MARKED }); f.failures.set = true
     e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } }))
     check('印を外せなかったときは、変わったことを伝える', e && /パスワードは変わりました/.test(e.message))
-    /* ★2026-12-24 点検 M-1：以前配ったパスワードのまま（印付けスクリプトの印）では、いまのパスワードを知っていても変えられない */
+    /* ★2026-12-24 発注者の決定：印付けスクリプトの印・出どころなしの印でも、いまのパスワードから自分で変えられる。
+         ログインを一度も切っていない（tokensValidAfterTime が無い）人でも弾かない */
     for (const src of ['backfill-20261224', undefined, 'x']) {
+      for (const vs of [null, NOW - 86400 * 30]) {
+        const docs = { 'staff/me': { email: 'me@example.test', mustChangePassword: true, ...(src ? { mustChangeSource: src } : {}) } }
+        f = fake({ docs }); f.validSince.me = vs
+        const r2 = await S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } })
+        check(`出どころ ${src || '（なし）'}・ログインを切った時刻 ${vs === null ? 'なし' : 'あり'} の印でも変えられ、印が外れる`,
+          r2.ok && f.calls.some((c) => c[0] === 'updateUser') && f.store.get('staff/me').mustChangePassword === false)
+      }
       const docs = { 'staff/me': { email: 'me@example.test', mustChangePassword: true, ...(src ? { mustChangeSource: src } : {}) } }
       f = fake({ docs })
+      e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: 'abcd-efgh-jkmn' } }))
+      check(`出どころ ${src || '（なし）'} でも 16文字未満は断る・何も書かない`, e && e.code === 'invalid-argument' && !f.calls.length)
+      const sha2 = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex')
+      WEAK_PW_SHA256.add(sha2('yyyy-yyyy-yyyy-yyyy'))
+      e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: 'yyyy-yyyy-yyyy-yyyy' } }))
+      WEAK_PW_SHA256.delete(sha2('yyyy-yyyy-yyyy-yyyy'))
+      check(`出どころ ${src || '（なし）'} でも 弱いパスワードの表にあるものは断る`, e && e.code === 'invalid-argument' && !f.calls.length)
+      f = fake({ docs }); f.failures.getUser = true
       e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } }))
-      check(`出どころ ${src || '（なし）'} の印では変えられない・何も書かない`, e && e.code === 'failed-precondition' && /再発行/.test(e.message)
-        && !f.calls.some((c) => c[0] === 'updateUser' || c[0] === 'set') && f.store.get('staff/me').mustChangePassword === true)
+      check(`出どころ ${src || '（なし）'} でも Auth を読めなければ断る（閉じる側）`, e && e.code === 'unavailable' && !f.calls.length)
+      f = fake({ docs }); f.validSince.me = NOW - 10
+      e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } }))
+      check(`出どころ ${src || '（なし）'} でも ログインを切った時刻より前の券では断る`, e && e.code === 'permission-denied' && !f.calls.length)
+    }
+    /* 作り直した印で、ログインを切った時刻が読めないときは断る（閉じる側） */
+    for (const src of RECREATED_SOURCES) {
+      f = fake({ docs: { 'staff/me': { email: 'me@example.test', mustChangePassword: true, mustChangeSource: src } } })
+      f.validSince.me = null
+      e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } }))
+      check(`出どころ ${src} で ログインを切った時刻が無ければ断る`, e && e.code === 'permission-denied' && !f.calls.length)
     }
     /* ★作り直す前のログイン（以前のパスワードで入って持っていた券）では、出どころが reissue でも変えられない */
     f = fake({ docs: { 'staff/me': { email: 'me@example.test', mustChangePassword: true, mustChangeSource: 'reissue' } } })

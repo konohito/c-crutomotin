@@ -343,9 +343,11 @@ node scripts/freeze-past-scores.mjs --revert ~/cruto-data-archive/motion-score-f
 
 ### 職員に「初めのパスワードのまま」の印を付ける（★2026-12-24・用意しただけ）
 
-`functions/scripts/flag-staff-must-change.mjs`。順番（★2026-12-24 最終点検 M-1・M-2・M-8 で直した。`docs/data-design.md` §16-4）:
-配信（main マージ）→ **`node functions/scripts/check-callables.mjs --project cruto-motion` で新しい3関数が「呼べる」**（呼べなければここで止める）→ 試験用アカウントで発行→初回変更→業務画面まで通す → **最初の1人（発注者）が `grant-staff.mjs` で自分の初めのパスワードを作り直し、変更まで済ませる** → 下見（`--project cruto-motion`。「付けたあとも再発行できる職員」が1人以上）→ 件数を報告して合図を待つ → `--write` → 印の付いた人に1人ずつ「パスワードを再発行」して渡す。戻すときは `--revert <控えの場所> --write`。
-- ★この印では、本人が「いまのパスワード」で変えることはできない（以前配ったパスワードを知る別の人が先に変えられないように）。再発行で作り直した初めのパスワードでだけ変えられる。
+`functions/scripts/flag-staff-must-change.mjs`。順番（★2026-12-24 最終点検 M-2・M-8 と発注者の決定。`docs/data-design.md` §16-1・§16-4）:
+配信（main マージ）→ **`node functions/scripts/check-callables.mjs --project cruto-motion` で新しい3関数が「呼べる」**（呼べなければここで止める）→ 試験用アカウントで発行→初回変更→業務画面まで通す → 下見（`--project cruto-motion`）→ 件数を報告して合図を待つ → `--write` → 印の付いた人は、次のログインで出る変更の画面で、いまのパスワードから16文字以上に自分で変える。戻すときは `--revert <控えの場所> --write`。
+- ★2026-12-24 発注者の決定「いま初めのパスワードのままログインしている人は全員、その画面で16桁のパスワードを求める形にすればよい。先回りする人は皆無なので、その考慮は要らない。再発行のコマンドは要らない」。
+  印の出どころ（発行・再発行・grant-staff・印付けスクリプト）に依らず、自分で変えられる。印付けの前に `grant-staff.mjs` で「最初の1人」を作る手順は要らない。
+- ★再発行（画面の「パスワードを再発行」・発行・`grant-staff.mjs`）で作り直した印だけは、作り直す前のログインの券では変えられない（`tokensValidAfterTime` と比べる。`functions/src/first-password.js` の `RECREATED_SOURCES`）。印付けスクリプトはログインを切らないので、ここでは弾かれない（エミュレータの検査で確かめている）。
 - ★本番に出すのは main のマージだけ。**`production` 枝へ push しない**（`deploy-production.yml` が本番一式を出す。§16-4 M-6）。
 
 | 実行日 | 誰が | 付けた件数 | 控えの場所 | 備考 |
