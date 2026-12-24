@@ -6,10 +6,12 @@
 
    決まり（発注者確定 2026-12-24）
    ・印（staff/{uid}.mustChangePassword）を立てるのは発行・再発行・印付けスクリプト・grant-staff、外すのは changeFirstPassword だけ
+   ・★2026-12-24 点検 M-1：changeFirstPassword が通すのは、初めのパスワードを作り直した印（issue・reissue・grant-staff）だけ。
+     印付けスクリプトの印（backfill-…）は再発行してもらうまで変えられない
    ・発行・再発行できるのは「承認済みで、初めのパスワードの変更を済ませた職員」（今と同じ。役割の欄は足さない）
    ・解除済みの方をもう一度承認するときは、初めのパスワードを作り直して印を立てる（いまのパスワードは預からない）
    ・手帳の利用者（portalUsers・@techo.cruto-motion.app）は職員にしない。利用者本人のログインには一切かけない */
-const { FIRST_PW_MIN, pwLength, isMarked } = require('./first-password')
+const { FIRST_PW_MIN, pwLength, isMarked, canChangeFromSource } = require('./first-password')
 const { isWeakPassword } = require('./weak-passwords')
 const { generateInitialPassword } = require('./initial-password')
 
@@ -151,6 +153,11 @@ async function changeFirstPassword(deps, { auth, data }) {
   }
   if (!snap.exists) fail('permission-denied', '閲覧権限がありません。')
   if (!isMarked(snap.data())) fail('failed-precondition', 'いまはパスワードの変更を求められていません。')
+  /* ★2026-12-24 点検 M-1：作り直した初めのパスワードでだけ変えられる（印付けスクリプトの印では通さない） */
+  if (!canChangeFromSource(snap.data())) {
+    deps.log({ action: 'staff.firstpw.need_reissue', uid })
+    fail('failed-precondition', 'パスワードの再発行が必要です。発行できる職員に「パスワードを再発行」を頼んでください。')
+  }
   const pw = data && data.newPassword
   if (typeof pw !== 'string' || pwLength(pw) < FIRST_PW_MIN) fail('invalid-argument', `新しいパスワードは${FIRST_PW_MIN}文字以上にしてください。`)
   if (pwLength(pw) > 128) fail('invalid-argument', '新しいパスワードは128文字までにしてください。')

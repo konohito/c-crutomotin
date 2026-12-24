@@ -6,7 +6,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const S = require('../src/staff-accounts')
-const { FIRST_PW_MIN, pwLength, isMarked } = require('../src/first-password')
+const { FIRST_PW_MIN, pwLength, isMarked, CHANGEABLE_SOURCES, canChangeFromSource } = require('../src/first-password')
 const { WEAK_PW_SHA256, isWeakPassword } = require('../src/weak-passwords')
 
 let pass = 0, fail = 0
@@ -48,7 +48,7 @@ function fake({ docs = {}, users = {} } = {}) {
 async function rejects(p) { try { await p; return null } catch (e) { return e } }
 
 const READY = { 'staff/me': { email: 'me@example.test', name: '架空 職員' } }
-const MARKED = { 'staff/me': { email: 'me@example.test', mustChangePassword: true } }
+const MARKED = { 'staff/me': { email: 'me@example.test', mustChangePassword: true, mustChangeSource: 'issue' } }
 
 ;(async () => {
   /* ---- 決まりの値 ---- */
@@ -63,6 +63,13 @@ const MARKED = { 'staff/me': { email: 'me@example.test', mustChangePassword: tru
   }
   const FRONT = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'lib', 'first-password.js'), 'utf8')
   check('画面の写しの 16 がサーバーと同じ', new RegExp(`FIRST_PW_MIN = ${FIRST_PW_MIN}\\b`).test(FRONT))
+  /* ★2026-12-24 点検 M-1 */
+  check('画面の写しの「変更を通す印の出どころ」がサーバーと同じ',
+    FRONT.includes(`CHANGEABLE_SOURCES = ${JSON.stringify(CHANGEABLE_SOURCES).replace(/"/g, "'").replace(/,/g, ', ')}`))
+  check('変更を通す出どころは 発行・再発行・grant-staff だけ（印付けスクリプト・出どころなしは通さない）',
+    JSON.stringify(CHANGEABLE_SOURCES) === JSON.stringify(['issue', 'reissue', 'grant-staff'])
+    && !canChangeFromSource({ mustChangePassword: true, mustChangeSource: 'backfill-20261224' })
+    && !canChangeFromSource({ mustChangePassword: true }) && !canChangeFromSource(null))
 
   /* ---- 18・19 changeFirstPassword ---- */
   {
@@ -105,6 +112,19 @@ const MARKED = { 'staff/me': { email: 'me@example.test', mustChangePassword: tru
     f = fake({ docs: MARKED }); f.failures.set = true
     e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } }))
     check('印を外せなかったときは、変わったことを伝える', e && /パスワードは変わりました/.test(e.message))
+    /* ★2026-12-24 点検 M-1：以前配ったパスワードのまま（印付けスクリプトの印）では、いまのパスワードを知っていても変えられない */
+    for (const src of ['backfill-20261224', undefined, 'x']) {
+      const docs = { 'staff/me': { email: 'me@example.test', mustChangePassword: true, ...(src ? { mustChangeSource: src } : {}) } }
+      f = fake({ docs })
+      e = await rejects(S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } }))
+      check(`出どころ ${src || '（なし）'} の印では変えられない・何も書かない`, e && e.code === 'failed-precondition' && /再発行/.test(e.message)
+        && !f.calls.some((c) => c[0] === 'updateUser' || c[0] === 'set') && f.store.get('staff/me').mustChangePassword === true)
+    }
+    for (const src of ['issue', 'reissue', 'grant-staff']) {
+      f = fake({ docs: { 'staff/me': { email: 'me@example.test', mustChangePassword: true, mustChangeSource: src } } })
+      const ok = await S.changeFirstPassword(f.deps, { auth: tok('me'), data: { newPassword: good } })
+      check(`出どころ ${src} の印では変えられる`, ok.ok && f.store.get('staff/me').mustChangePassword === false)
+    }
   }
 
   /* ---- 20 issueStaffAccount ---- */

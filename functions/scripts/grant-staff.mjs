@@ -12,8 +12,15 @@
    取り消し（承認解除）: 第2引数に --revoke を渡す。
    ★2026-12-24 承認した人には「初めのパスワードのまま」の印を付ける（最初のログインで16文字以上に変えてもらう）。
      付けないときは --no-must-change を足す（例: すでに16文字以上の自分のパスワードで入る管理の担当者）。
-     docs/data-design.md「職員の初回パスワード変更」N3。 */
+     docs/data-design.md「職員の初回パスワード変更」N3。
+   ★2026-12-24 点検 M-1：印を付けるときは、初めのパスワードも作り直してその場に1回だけ出す（保存しない）。
+     「いまのパスワードを知っている」だけで変えられる人を作らないため（変更を通すのは作り直した印だけ）。
+     だれにも再発行してもらえない最初の1人も、これで入れる（発注者が自分の端末で流す。AI との会話の中では流さない）。
+     順番は「印 → パスワード → ログインを切る」（再発行と同じ。途中で落ちても印が立って閉じる側）。 */
 import admin from 'firebase-admin'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+const { generateInitialPassword } = require('../src/initial-password.js')
 
 const rest = process.argv.slice(2)
 const noMustChange = rest.includes('--no-must-change')
@@ -34,10 +41,23 @@ async function main() {
     await ref.delete()
     console.log(`承認を解除しました: ${email} (uid=${user.uid})`)
   } else {
-    const rec = { email, name: name || '', addedAt: admin.firestore.FieldValue.serverTimestamp() }
-    if (!noMustChange) Object.assign(rec, { mustChangePassword: true, mustChangeSource: 'grant-staff', schemaVersion: 2 })
+    const ts = admin.firestore.FieldValue.serverTimestamp()
+    const before = await ref.get()
+    const rec = { email, ...(name || !before.exists ? { name: name || '' } : {}), ...(before.exists ? {} : { addedAt: ts }) }
+    if (noMustChange) {
+      await ref.set(rec, { merge: true })
+      console.log(`職員として承認しました: ${email}${name ? '（' + name + '）' : ''} (uid=${user.uid})`)
+      return
+    }
+    Object.assign(rec, { mustChangePassword: true, mustChangeSource: 'grant-staff', pwIssuedAt: ts, pwIssuedBy: 'script:grant-staff', schemaVersion: 2 })
     await ref.set(rec, { merge: true })
-    console.log(`職員として承認しました: ${email}${name ? '（' + name + '）' : ''} (uid=${user.uid})${noMustChange ? '' : '。最初のログインでパスワードを変えていただきます'}`)
+    const password = generateInitialPassword()
+    await admin.auth().updateUser(user.uid, { password })
+    await admin.auth().revokeRefreshTokens(user.uid)
+    console.log(`職員として承認しました: ${email}${name ? '（' + name + '）' : ''} (uid=${user.uid})`)
+    console.log('初めのパスワード（この画面に1回だけ出します。保存されません）:')
+    console.log('  ' + password)
+    console.log('最初のログインで、16文字以上の新しいパスワードに変えていただきます。')
   }
 }
 main().catch(e => {

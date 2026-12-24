@@ -24,7 +24,8 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PROJECT = 'demo-motion-firstpw'
 const BUCKET = `${PROJECT}.appspot.com`
-const FS_PORT = 8806, ST_PORT = 9806, AU_PORT = 9906
+/* ★2026-12-24 ほかの検査と同時に流してもぶつからないよう、ポートは環境変数で変えられる（既定も前の 8806/9806/9906 から変えた） */
+const FS_PORT = +(process.env.MOTION_EMU_FS_PORT || 8836), ST_PORT = +(process.env.MOTION_EMU_ST_PORT || 9836), AU_PORT = +(process.env.MOTION_EMU_AU_PORT || 9936)
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) {
   const env = { ...process.env }
@@ -111,6 +112,8 @@ await seed('staff/B0', { email: 'b0@example.test', name: '架空 B0' }) // 印�
 await seed('staff/Bt', { email: 'bt@example.test', name: '架空 Bt', mustChangePassword: 'true' }) // 壊れた値（印として扱わない）
 await seed('staff/C', { email: 'c@example.test', name: '架空 C' })
 await seed('portalUsers/P', { userId: 'u1', loginId: 'u1' })
+await seed('portalProfiles/u1', { name: '架空 利用者', portal: { loginId: 'u1' } })   // ★2026-12-24 M-5 本人に見せる写し
+await seed('portalProfiles/u2', { name: '架空 利用者2', portal: { loginId: 'u2' } })
 
 /* ---- 架空の仕事のデータ ---- */
 const DATA = {
@@ -168,9 +171,17 @@ is(await create('staff/A', { email: 'a@example.test', name: '架空 A' }, 'B'), 
 await seed('staff/A', { email: 'a@example.test', name: '架空 A', mustChangePassword: true })
 ok(allowed(await removeObj('sheets/b1/B.jpg', 'B')), 'B：用紙の画像を消せる')
 
-console.log('== 12〜13. 手帳の利用者本人 P（何も変わらない） ==')
-is(await get('users/u1', 'P'), 200, 'P：自分の台帳を読める')
+console.log('== 12〜13. 手帳の利用者本人 P ==')
+/* ★2026-12-24 点検 M-5：台帳は職員のメモ・備考を含むので本人も読めない。本人に見せる写しだけを読む */
+is(await get('users/u1', 'P'), 403, 'P：自分の台帳（職員のメモ・備考を含む）は読めない')
 is(await get('users/u2', 'P'), 403, 'P：ほかの人の台帳は読めない')
+is(await get('portalProfiles/u1', 'P'), 200, 'P：自分の写しを読める')
+is(await get('portalProfiles/u2', 'P'), 403, 'P：ほかの人の写しは読めない')
+is(await list('portalProfiles', 'P'), 403, 'P：写しの一覧は読めない')
+is(await set('portalProfiles/u1', { name: 'x' }, 'P'), 403, 'P：写しを書けない（サーバーだけ）')
+is(await set('portalProfiles/u1', { name: 'x' }, 'B'), 403, 'B：職員も写しを書けない（サーバーだけ）')
+is(await get('portalProfiles/u1', 'B'), 200, 'B：職員は写しを読める')
+is(await get('portalProfiles/u1', 'A'), 403, 'A：印のある職員は写しを読めない')
 is(await get('measurements/u1_2026-12-24', 'P'), 200, 'P：自分の測定を読める')
 is(await get('measurements/u2_2026-12-24', 'P'), 403, 'P：ほかの人の測定は読めない')
 is(await get('techo/u1', 'P'), 200, 'P：自分の手帳を読める')
@@ -179,8 +190,23 @@ ok(allowed(await create('techo/u1/logs/l2', { date: '2026-12-24' }, 'P')), 'P：
 is(await get('portalUsers/P', 'P'), 200, 'P：自分の手帳の登録を読める')
 is(await download('sheets/b1/1.jpg', 'P'), 403, 'P：用紙の画像は今までどおり読めない')
 
-console.log('== 14. ログインしただけの人 X ==')
+console.log('== 14. ログインしただけの人 X（自分で作ったアカウント。2026-12-24 点検 M-4：何もできない） ==')
 is(await get('users/u1', 'X'), 403, 'X：台帳を読めない')
+for (const p of [...Object.keys(DATA), 'portalProfiles/u1', 'portalUsers/P', 'staff/B']) is(await get(p, 'X'), 403, `X：${p} を読めない`)
+for (const c of ['users', 'measurements', 'batches', 'walkins', 'config', 'events', 'merges', 'techo', 'portalUsers', 'portalProfiles', 'deletionLogs', 'staff', 'pwReissueLog']) is(await list(c, 'X'), 403, `X：${c} の一覧を読めない`)
+is(await groupList('recognitions', 'X'), 403, 'X：読み取りの一覧を読めない')
+is(await create('portalUsers/X', { userId: 'u1', loginId: 'u1' }, 'X'), 403, 'X：自分を手帳の本人に結びつけられない')
+is(await create('staff/X', { email: 'x@example.test', name: 'x' }, 'X'), 403, 'X：自分を職員にできない')
+is(await create('users/u9', { name: 'x' }, 'X'), 403, 'X：台帳に足せない')
+is(await create('measurements/u1_2027-01-02', { userId: 'u1', year: 2027 }, 'X'), 403, 'X：測定を足せない')
+is(await create('batches/b9', { uploadCount: 1 }, 'X'), 403, 'X：取り込みを作れない')
+is(await set('techo/u1', { goal: 'x' }, 'X'), 403, 'X：手帳を書けない')
+is(await create('techo/u1/logs/l9', { date: '2026-12-24' }, 'X'), 403, 'X：手帳に記録を足せない')
+is(await create('deletedRecords/x9', { what: 'x' }, 'X'), 403, 'X：削除の控えを作れない')
+is(await create('deletionLogs/x9', { what: 'x' }, 'X'), 403, 'X：削除の記録を作れない')
+is(await create('pwReissueLog/x9', { target: 'B', by: 'X', at: 1 }, 'X'), 403, 'X：再発行の記録を作れない')
+is(await upload('sheets/b1/x.jpg', 'X'), 403, 'X：用紙の画像を上げられない')
+is(await removeObj('sheets/b1/1.jpg', 'X'), 403, 'X：用紙の画像を消せない')
 is(await get('staff/X', 'X'), 404, 'X：自分の staff は無いだけ（読むのは許す）')
 is(await download('sheets/b1/1.jpg', 'X'), 403, 'X：用紙の画像を読めない')
 is(await get('users/u1', null), 403, '未ログイン：台帳を読めない')
@@ -246,6 +272,12 @@ console.log('== 印付けスクリプト（エミュレータ） ==')
   x = run('--project', PROJECT, '--revert', dir, '--write')
   is(await mark('K1'), undefined, '戻す：このスクリプトが付けた印だけ外す')
   is(await mark('K4'), true, '戻す：発行で付いた印には触らない')
+  /* ★2026-12-24 点検 M-1：付けると再発行できる職員が1人も残らないときは、--write でも書かない */
+  ok(/付けたあとも再発行できる職員: 2 人/.test(run('--project', PROJECT).stdout), '下見：付けたあとも再発行できる職員の人数を出す')
+  for (const k of ['K2', 'K3']) await seed(`staff/${k}`, { email: `${k.toLowerCase()}@example.test`, name: '架空', mustChangePassword: true, mustChangeSource: 'issue' })
+  x = run('--project', PROJECT, '--write')
+  ok(x.status === 3 && /1人も残りません/.test(x.stdout), '再発行できる職員が残らないときは書かずに止まる')
+  is(await mark('K1'), undefined, '止まったときは何も書いていない')
   rmSync(HOME, { recursive: true, force: true })
 }
 
