@@ -9,6 +9,8 @@
  *   ・ログインしただけの人 X は何も読めない
  *   ・Storage の用紙の画像（sheets/）も同じ
  *   ・印付けスクリプト: 既定は何も書かない／--write で付ける（変更済み・自分で変えた人は外す）／--revert で外す
+ *   ・★2026-12-24 発注者の決定：印付けスクリプトの印の人が、いまのパスワードから16文字以上に自分で変えられる（本物の
+ *     changeFirstPassword と Auth エミュレータ）。16文字未満・弱いパスワードは断る。再発行の直後の古い券では変えられない
  *
  * ★本番には接続しない。プロジェクトは demo- で始まる架空の名前。データはすべて架空。
  * 実行: node scripts/check-rules-firstpw.mjs
@@ -20,6 +22,8 @@ import { mkdtempSync, writeFileSync, rmSync, readdirSync, existsSync, readFileSy
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+import { createHash } from 'node:crypto'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PROJECT = 'demo-motion-firstpw'
@@ -103,6 +107,33 @@ const download = async (name, who) => {
 const removeObj = async (name, who) => {
   const h = {}; const a = authz(who); if (a) h.Authorization = a
   return (await fetch(`${ST}/v0/b/${BUCKET}/o/${encodeURIComponent(name)}`, { method: 'DELETE', headers: h })).status
+}
+
+/* ---- 本物の Auth エミュレータ・本物の changeFirstPassword（functions の Admin SDK をエミュレータに向けて使う） ---- */
+const F1_OLD = 'kaku-old-pass-0001', F1_NEW = 'kaku-new-pass-2026-xyz'
+let F1 = null
+const KEY = 'fake-api-key'
+const signUp = async (email, password) => {
+  const r = await fetch(`${AU}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=${KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) })
+  const j = await r.json(); if (!r.ok) throw new Error('下ごしらえに失敗 signUp: ' + r.status)
+  return { uid: j.localId }
+}
+const signIn = async (email, password) => {
+  const r = await fetch(`${AU}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) })
+  return r.ok ? await r.json() : {}
+}
+const getWith = async (p, idToken) => (await fetch(`${BASE}/${p}`, { headers: { Authorization: `Bearer ${idToken}` } })).status
+/* onCall の req.auth と同じ形（券の中身。エミュレータの券は署名なしなので中を読むだけ） */
+const authOf = (idToken) => { const t = JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url').toString('utf8')); return { uid: t.user_id || t.sub, token: t } }
+const markOf = async (u) => { const f = await readDoc(`staff/${u}`); return f && f.mustChangePassword ? f.mustChangePassword.booleanValue : undefined }
+const rejects = async (p) => { try { return await p } catch (e) { return e } }
+const require = createRequire(join(ROOT, 'functions', 'package.json'))
+async function serverSide() {
+  const admin = require('firebase-admin')
+  if (!admin.apps.length) admin.initializeApp({ projectId: PROJECT })
+  const S = require(join(ROOT, 'functions', 'src', 'staff-accounts.js'))
+  const deps = { db: admin.firestore(), auth: admin.auth(), now: () => admin.firestore.FieldValue.serverTimestamp(), nowSec: () => Math.floor(Date.now() / 1000), log: () => {} }
+  return { S, deps, admin }
 }
 
 /* ---- 架空の人 ---- */
@@ -272,13 +303,66 @@ console.log('== 印付けスクリプト（エミュレータ） ==')
   x = run('--project', PROJECT, '--revert', dir, '--write')
   is(await mark('K1'), undefined, '戻す：このスクリプトが付けた印だけ外す')
   is(await mark('K4'), true, '戻す：発行で付いた印には触らない')
-  /* ★2026-12-24 点検 M-1：付けると再発行できる職員が1人も残らないときは、--write でも書かない */
-  ok(/付けたあとも再発行できる職員: 2 人/.test(run('--project', PROJECT).stdout), '下見：付けたあとも再発行できる職員の人数を出す')
+  /* ★2026-12-24 発注者の決定：再発行できる職員が残らなくても止まらない（印の付いた人は自分で変える）。下見に「再発行できる職員」は出さない */
+  ok(!/再発行できる職員/.test(run('--project', PROJECT).stdout), '下見：「再発行できる職員」の数え方はもう無い')
   for (const k of ['K2', 'K3']) await seed(`staff/${k}`, { email: `${k.toLowerCase()}@example.test`, name: '架空', mustChangePassword: true, mustChangeSource: 'issue' })
+  // 本物の新規登録で作った職員（作ったときにパスワードを持つ＝本番の職員と同じ形）。印が無く、自分で変えたこともない
+  F1 = await signUp('f1@example.test', F1_OLD)
+  await seed(`staff/${F1.uid}`, { email: 'f1@example.test', name: '架空 F1' })
   x = run('--project', PROJECT, '--write')
-  ok(x.status === 3 && /1人も残りません/.test(x.stdout), '再発行できる職員が残らないときは書かずに止まる')
-  is(await mark('K1'), undefined, '止まったときは何も書いていない')
+  ok(x.status === 0 && /付けた 2 件/.test(x.stdout), 'ほかに印の無い職員がいなくても書く（K1 と F1 の2人）')
+  is(await mark('K1'), true, 'K1 に印が付いた')
+  is(await mark(F1.uid), true, 'F1 に印が付いた')
+  is((await readDoc(`staff/${F1.uid}`)).mustChangeSource.stringValue, 'backfill-20261224', 'F1 の印の出どころは印付けスクリプト')
   rmSync(HOME, { recursive: true, force: true })
+}
+
+console.log('== 印付けスクリプトの印の人が、自分で変える（本物の changeFirstPassword・本物の Auth エミュレータ） ==')
+{
+  const { S, deps, admin } = await serverSide()
+  // ★印付けスクリプトはパスワードに触らず、ログインも切らない
+  const u0 = await admin.auth().getUser(F1.uid)
+  ok(true, `（参考）F1 の tokensValidAfterTime は ${u0.tokensValidAfterTime ? '作った時刻（' + u0.tokensValidAfterTime + '）' : 'なし'}`)
+  /* 作った時刻とログインが同じ秒だと「ログインを切った時刻より後」にならないので、1秒あける（本番の職員は何日も前に作られている） */
+  await new Promise((res) => setTimeout(res, 1200))
+  // ログイン（変更の画面は、いまのパスワードで入れ直してから呼ぶ）
+  const s1 = await signIn('f1@example.test', F1_OLD)
+  ok(!!s1.idToken, '印付けのあとも、いまのパスワードでログインできる')
+  is(await getWith('users/u1', s1.idToken), 403, '変える前：本物の券でも台帳を読めない')
+  let e = await rejects(S.changeFirstPassword(deps, { auth: authOf(s1.idToken), data: { newPassword: 'abcd-efgh-jkmn' } }))
+  ok(e && e.code === 'invalid-argument', '16文字未満は断る')
+  const sha = (v) => createHash('sha256').update(v, 'utf8').digest('hex')
+  const WEAK = require(join(ROOT, 'functions', 'src', 'weak-passwords.js')).WEAK_PW_SHA256
+  WEAK.add(sha('wwww-wwww-wwww-wwww'))
+  e = await rejects(S.changeFirstPassword(deps, { auth: authOf(s1.idToken), data: { newPassword: 'wwww-wwww-wwww-wwww' } }))
+  WEAK.delete(sha('wwww-wwww-wwww-wwww'))
+  ok(e && e.code === 'invalid-argument', '弱いパスワードの表にあるものは断る')
+  is(await markOf(F1.uid), true, '断ったときは印のまま')
+  const r = await rejects(S.changeFirstPassword(deps, { auth: authOf(s1.idToken), data: { newPassword: F1_NEW } }))
+  ok(r && r.ok === true, `いまのパスワードから16文字以上に変えられる${r && r.code ? '（' + r.code + ' ' + r.message + '）' : ''}`)
+  is(await markOf(F1.uid), false, '変えたら印が外れる')
+  const s2 = await signIn('f1@example.test', F1_NEW)
+  ok(!!s2.idToken, '新しいパスワードで入れる')
+  ok(!(await signIn('f1@example.test', F1_OLD)).idToken, '前のパスワードでは入れない')
+  is(await getWith('users/u1', s2.idToken), 200, '変えたあと：台帳を読める')
+
+  console.log('== 再発行の直後に、古いログインの券で先に変える抜け道は閉じたまま ==')
+  const R1 = await signUp('r1@example.test', F1_OLD)
+  await seed(`staff/${R1.uid}`, { email: 'r1@example.test', name: '架空 R1' })
+  await seed('staff/RB', { email: 'rb@example.test', name: '架空 RB' })
+  const old = await signIn('r1@example.test', F1_OLD)          // 再発行の前に持っていた券
+  await new Promise((res) => setTimeout(res, 1200))
+  const re = await S.reissueStaffPassword(deps, { auth: { uid: 'RB', token: { auth_time: Math.floor(Date.now() / 1000), firebase: { sign_in_provider: 'password' } } }, data: { uid: R1.uid } })
+  ok(re && typeof re.password === 'string', '再発行できた')
+  is((await readDoc(`staff/${R1.uid}`)).mustChangeSource.stringValue, 'reissue', '再発行の印')
+  e = await rejects(S.changeFirstPassword(deps, { auth: authOf(old.idToken), data: { newPassword: F1_NEW } }))
+  ok(e && e.code === 'permission-denied', '再発行より前のログインの券では変えられない')
+  is(await markOf(R1.uid), true, '断ったときは印のまま')
+  await new Promise((res) => setTimeout(res, 1200))
+  const fresh = await signIn('r1@example.test', re.password)
+  const r2 = await rejects(S.changeFirstPassword(deps, { auth: authOf(fresh.idToken), data: { newPassword: F1_NEW } }))
+  ok(r2 && r2.ok === true, `再発行のパスワードで入り直せば変えられる${r2 && r2.code ? '（' + r2.code + '）' : ''}`)
+  is(await markOf(R1.uid), false, '変えたら印が外れる')
 }
 
 console.log(`合格 ${passes} / 不合格 ${fails}`)

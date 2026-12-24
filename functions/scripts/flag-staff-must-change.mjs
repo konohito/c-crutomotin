@@ -16,11 +16,9 @@
      ・自分でパスワードを変えた人（作った時刻とパスワードを変えた時刻が 60 秒より離れている）。--include-changed で含める
        ★パスワードを変えた時刻が取れない人は「判定できない」として**印を付ける側**に入れる（変えたとみなさない）
 
-   ★2026-12-24 点検 M-1：この印では、本人が「いまのパスワード」で変更することはできない（サーバーの changeFirstPassword が断る）。
-     以前配ったパスワードを知る別の人が先に変えて乗っ取れないようにするため。印の付いた人は、職員管理の「パスワードを再発行」で
-     作り直した初めのパスワードを受け取ってから変える。
-     → 印を付けたあと、再発行できる職員（印が無く、アカウントのある職員）が1人も残らないときは、--write でも書かずに止まる。
-       先に1人（ふつうは発注者）を grant-staff.mjs で作り直しておく（docs/data-design.md「職員の初回パスワード変更」§16）。
+   ★2026-12-24 発注者の決定：印の付いた人は、次のログインで出る変更の画面で、いまのパスワードから16文字以上に自分で変える
+     （再発行は要らない。付ける前に grant-staff.mjs を流す必要も無い）。パスワードには触らない・ログインも切らない。
+     docs/data-design.md「職員の初回パスワード変更」§16-1。
 
    使い方（手元の ADC。gcloud auth application-default login）
      node functions/scripts/flag-staff-must-change.mjs --project cruto-motion                 # ① 下見
@@ -99,10 +97,9 @@ async function backfill() {
   const count = { all: snap.size, noAccount: 0, already: 0, doneHere: 0, changedSelf: 0, unknown: 0, target: 0, wrote: 0, failed: 0, skippedChanged: 0 }
   const uids = snap.docs.map((d) => d.id)
   const exists = new Set()
-  const disabled = new Set() // 止めたアカウントは再発行できる人に数えない
   for (let i = 0; i < uids.length; i += 100) {
     const r = await admin.auth().getUsers(uids.slice(i, i + 100).map((uid) => ({ uid })))
-    for (const u of r.users) { exists.add(u.uid); if (u.disabled) disabled.add(u.uid) }
+    for (const u of r.users) exists.add(u.uid)
   }
   const times = await passwordTimes(uids.filter((u) => exists.has(u)))
   const targets = []
@@ -121,16 +118,10 @@ async function backfill() {
     targets.push(d)
   }
   count.target = targets.length
-  const targetIds = new Set(targets.map((d) => d.id))
-  const readyLeft = snap.docs.filter((d) => exists.has(d.id) && !disabled.has(d.id) && (d.data() || {}).mustChangePassword !== true && !targetIds.has(d.id)).length
   console.log(`staff ${count.all} 件 / 付ける ${count.target} 件`)
   console.log(`  外した: アカウントなし ${count.noAccount} / すでに印あり ${count.already} / この仕組みで変更済み ${count.doneHere} / 自分で変えた ${count.skippedChanged}${args.includeChanged ? '（--include-changed なので含めた: ' + count.changedSelf + '）' : ''}`)
   console.log(`  うち、パスワードを変えた時刻が取れず「判定できない」ので付ける側に入れた: ${count.unknown}`)
-  console.log(`  付けたあとも再発行できる職員: ${readyLeft} 人（印の付いた人は、この人たちに再発行してもらうまで入れません）`)
-  if (count.target > 0 && readyLeft === 0) {
-    console.log('★付けると、再発行できる職員が1人も残りません。先に1人を grant-staff.mjs で作り直して、変更まで済ませてください。')
-    if (args.write) { console.error('書かずに止めます。'); process.exit(3) }
-  }
+  console.log('  印の付いた人は、次のログインで出る画面で、いまのパスワードから16文字以上に自分で変えます（再発行は要りません）')
   if (!args.write) { console.log('下見だけです（何も書いていません）。付けるときは --write を足してください。'); return }
 
   const dir = path.join(os.homedir(), 'cruto-data-archive', 'motion-firstpw-' + new Date().toISOString().replace(/[:.]/g, '-'))

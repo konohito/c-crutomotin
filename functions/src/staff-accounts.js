@@ -6,12 +6,12 @@
 
    決まり（発注者確定 2026-12-24）
    ・印（staff/{uid}.mustChangePassword）を立てるのは発行・再発行・印付けスクリプト・grant-staff、外すのは changeFirstPassword だけ
-   ・★2026-12-24 点検 M-1：changeFirstPassword が通すのは、初めのパスワードを作り直した印（issue・reissue・grant-staff）だけ。
-     印付けスクリプトの印（backfill-…）は再発行してもらうまで変えられない
+   ・★2026-12-24 発注者の決定：changeFirstPassword は印の出どころに依らず通す（印付けスクリプトの印の人も、いまのパスワードから自分で変える）。
+     作り直した印（issue・reissue・grant-staff）だけ、作り直す前のログインの券では変えさせない
    ・発行・再発行できるのは「承認済みで、初めのパスワードの変更を済ませた職員」（今と同じ。役割の欄は足さない）
    ・解除済みの方をもう一度承認するときは、初めのパスワードを作り直して印を立てる（いまのパスワードは預からない）
    ・手帳の利用者（portalUsers・@techo.cruto-motion.app）は職員にしない。利用者本人のログインには一切かけない */
-const { FIRST_PW_MIN, pwLength, isMarked, canChangeFromSource } = require('./first-password')
+const { FIRST_PW_MIN, pwLength, isMarked, isRecreated } = require('./first-password')
 const { isWeakPassword } = require('./weak-passwords')
 const { generateInitialPassword } = require('./initial-password')
 
@@ -157,14 +157,13 @@ async function changeFirstPassword(deps, { auth, data }) {
   }
   if (!snap.exists) fail('permission-denied', '閲覧権限がありません。')
   if (!isMarked(snap.data())) fail('failed-precondition', 'いまはパスワードの変更を求められていません。')
-  /* ★2026-12-24 点検 M-1：作り直した初めのパスワードでだけ変えられる（印付けスクリプトの印では通さない） */
-  if (!canChangeFromSource(snap.data())) {
-    deps.log({ action: 'staff.firstpw.need_reissue', uid })
-    fail('failed-precondition', 'パスワードの再発行が必要です。発行できる職員に「パスワードを再発行」を頼んでください。')
-  }
-  /* ★2026-12-24 点検（レビュー）：そのログインが「作り直した初めのパスワード」で行われたことも確かめる。
-       作り直したあとは必ずログインを切る（tokensValidAfterTime が新しくなる）。それより前のログイン（以前のパスワードで入って
-       手元に持っていた券）では変えさせない。onCall は券の取り消しを見ないので、ここで比べる。読めないときは断る（閉じる側） */
+  /* ★2026-12-24 発注者の決定：印の出どころでは断らない（印付けスクリプトの印の人も、ここで自分で変える）。
+     ★2026-12-24 点検（レビュー）：初めのパスワードを作り直した印（発行・再発行・grant-staff）では、そのログインが作り直したあとの
+       ものかを確かめる。作り直したあとは必ずログインを切る（tokensValidAfterTime が新しくなる）。それより前のログイン（以前の
+       パスワードで入って手元に持っていた券）では変えさせない。onCall は券の取り消しを見ないので、ここで比べる。
+       作り直した印で時刻が読めないときは断る（閉じる側）。印付けスクリプトの印はログインを切らないので、時刻が無いだけでは断らない
+       （あれば同じく比べる）。Auth を読めないときはどちらも断る。 */
+  const recreated = isRecreated(snap.data())
   let validSinceMs = NaN
   try {
     const u = await deps.auth.getUser(uid)
@@ -172,7 +171,7 @@ async function changeFirstPassword(deps, { auth, data }) {
   } catch (e) {
     fail('unavailable', '確認できませんでした。時間をおいてお試しください。')
   }
-  if (!Number.isFinite(validSinceMs) || at * 1000 <= validSinceMs) {
+  if ((recreated && !Number.isFinite(validSinceMs)) || (Number.isFinite(validSinceMs) && at * 1000 <= validSinceMs)) {
     deps.log({ action: 'staff.firstpw.stale_login', uid })
     fail('permission-denied', 'もう一度いまのパスワードを入れてからお試しください。')
   }
