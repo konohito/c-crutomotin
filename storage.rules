@@ -33,9 +33,15 @@ service firebase.storage {
     //   **コマンドラインや CI から配信すると何も言われずに壊れる**。
     //   ★配信したら必ず、職員のアカウントで**実際に1枚上げて**確かめること。
     //     ルールの文面を読むだけでは止められない（今回それで見落とした）。
+    // ★2026-12-24 初めのパスワードのままの職員（mustChangePassword が true）は、変えるまで用紙の画像に触れない
+    //   （firestore.rules の isStaff() と同じ判定。firestore.get も同じ権限で動く）
+    function staffPath() {
+      return /databases/(default)/documents/staff/$(request.auth.uid);
+    }
     function isStaff() {
       return request.auth != null
-        && firestore.exists(/databases/(default)/documents/staff/$(request.auth.uid));
+        && firestore.exists(staffPath())
+        && firestore.get(staffPath()).data.get('mustChangePassword', false) != true;
     }
 
     match /sheets/{batchId}/{fileName} {

@@ -52,7 +52,9 @@ console.log('== ① firestore.rules ==')
 {
   const S = read('firestore.rules')
   ok(/function isStaff\(\)/.test(S), 'isStaff() が無い')
-  ok(/exists\(\/databases\/\$\(database\)\/documents\/staff\/\$\(request\.auth\.uid\)\)/.test(S),
+  /* ★2026-12-24 staffPath() にまとめた（印の get と同じ文書を見るため） */
+  ok(/function staffPath\(\) \{\s*return \/databases\/\$\(database\)\/documents\/staff\/\$\(request\.auth\.uid\);\s*\}/.test(S)
+    && /exists\(staffPath\(\)\)/.test(S),
     '★isStaff() が staff/{uid} を見ていない')
   ok(/match \/\{document=\*\*\} \{\s*allow read, write: if false;/.test(S),
     '明示の全拒否が無い（既定で閉じてはいるが、点検のとき説明しづらい）')
@@ -68,7 +70,8 @@ console.log('== ② storage.rules（用紙の画像）==')
 {
   const S = read('storage.rules')
   ok(/function isStaff\(\)/.test(S), '★isStaff() が無い＝ログインだけで画像が見える')
-  ok(/firestore\.exists\(\/databases\/\(default\)\/documents\/staff\/\$\(request\.auth\.uid\)\)/.test(S),
+  ok(/function staffPath\(\) \{\s*return \/databases\/\(default\)\/documents\/staff\/\$\(request\.auth\.uid\);\s*\}/.test(S)
+    && /firestore\.exists\(staffPath\(\)\)/.test(S),
     '★isStaff() が Firestore の staff/{uid} を見ていない（firestore.rules と条件がそろわない）')
   /* sheets/ の4つの操作がすべて isStaff() を通ること */
   const i = S.indexOf('match /sheets/{batchId}/{fileName}')
@@ -112,6 +115,24 @@ console.log('== ③ recognizeSheet（文字読み取りの入口）==')
   const A = read('src/lib/auth.js')
   ok(/export async function currentIdToken\(\)/.test(A), 'currentIdToken が無い')
   ok(/getIdToken\(\)/.test(A), 'ID トークンを取っていない')
+}
+
+console.log('== ④ 初めのパスワードのままの職員は3か所とも止める（2026-12-24）==')
+{
+  const F = read('firestore.rules'), St = read('storage.rules'), I = read('functions/index.js')
+  ok(/function isStaff\(\) \{\s*return request\.auth != null\s*&& exists\(staffPath\(\)\)\s*&& get\(staffPath\(\)\)\.data\.get\('mustChangePassword', false\) != true;\s*\}/.test(F),
+    '★firestore.rules の isStaff() が印を見ていない')
+  ok(/function isStaff\(\) \{\s*return request\.auth != null\s*&& firestore\.exists\(staffPath\(\)\)\s*&& firestore\.get\(staffPath\(\)\)\.data\.get\('mustChangePassword', false\) != true;\s*\}/.test(St),
+    '★storage.rules の isStaff() が印を見ていない')
+  const i = I.indexOf('async function requireStaff(req, res)')
+  ok(/if \(isMarked\(snap\.data\(\)\)\) \{\s*res\.status\(403\)/.test(I.slice(i, i + 3000)), '★requireStaff() が印を見ていない')
+  const blk = (F.match(/match \/staff\/\{uid\} \{[\s\S]*?\n    \}/) || [''])[0]
+  ok(/allow create: if false;/.test(blk), '★staff を画面から作れる（印の無い文書を作れる）')
+  ok(/affectedKeys\(\)\.hasOnly\(\['name'\]\)/.test(blk), '★staff の更新が氏名だけに絞られていない（印を書き換えられる）')
+  ok(!/allow create, update, delete: if isStaff\(\);/.test(blk), '★staff を職員が何でも書ける古い形が残っている')
+  for (const fn of ['issueStaffAccount', 'reissueStaffPassword', 'changeFirstPassword']) {
+    ok(new RegExp(`exports\\.${fn} = wrapCall\\(staffAccounts\\.${fn}\\)`).test(I), `★${fn} が export されていない（デプロイされない）`)
+  }
 }
 
 console.log(fail

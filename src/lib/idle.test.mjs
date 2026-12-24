@@ -358,7 +358,7 @@ const WRITE_FNS = {
   'src/lib/db.js': ['uploadSheetImage', 'bumpBatchUpload', 'rejectRecognition', 'deleteSheetImage', 'markBatchDone', 'sweepFinishedBatches', 'updateWalkin', 'deleteWalkin', 'clearWalkInFlag', 'createEvent', 'saveCertConfig', 'commitKclRecognition', 'commitRecognition', 'importNormalized'],
   'src/lib/techo.js': ['saveTechoProfile', 'addTechoLog', 'deleteTechoLog', 'issuePortalAccount'],
   'src/lib/merge.js': ['mergeUsers', 'undoMerge', 'applyWardChange', 'undoWardChange', 'setMeasurementProgram', 'undoMeasurementProgram'],
-  'src/lib/staffAdmin.js': ['updateStaffName', 'addStaff', 'revokeStaff'],
+  'src/lib/staffAdmin.js': ['updateStaffName', 'revokeStaff'], // ★2026-12-24 addStaff は撤去（追加はサーバー。src/lib/staffAccounts.js の call が札を出す）
 }
 const bodyOf = (src, name) => { const i = src.indexOf('export async function ' + name + '('); if (i < 0) return null; const j = src.indexOf('\n}\n', i); return src.slice(i, j < 0 ? undefined : j + 2) }
 

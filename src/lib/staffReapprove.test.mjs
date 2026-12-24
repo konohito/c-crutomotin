@@ -1,25 +1,20 @@
-/* 一度解除した職員を、もう一度承認できる（2026-10-08 新設）
+/* 一度解除した職員を、もう一度承認できる（2026-10-08 新設・2026-12-24 作り替え）
 
-   ★現場報告（一度解除した職員 1 名を追加できない）
-     「職員を追加」で『このメールアドレスは既に登録されています。』が出て先へ進めない。
+   ★2026-10-08 の現場報告（一度解除した職員 1 名を追加できない）
+     「解除」は staff 文書を消すだけで Firebase のアカウントは残る。「追加」がアカウント作成から始めるので、
+     既にアカウントがあると止まり、承認に戻す道が無かった。当時は「その方のいまのパスワードで本人確認して承認する」で直した。
 
-   ★なぜ起きていたか
-     「解除」は staff 文書を消すだけで **Firebase のアカウントは残る**（画面の注記のとおり）。
-     「追加」はアカウント作成から始めるので、既にアカウントがあると必ずそこで止まり、
-     **承認に戻す道が無かった**。
-     初めて使う方でも、ほかのCrutoのアプリで同じアドレスのアカウントがあれば同じことが起きる。
-
-   ★直し方
-     アカウントが既にある場合は、**入力されたパスワードで本人確認してから承認する**。
-     パスワードが合えば uid が取れるので staff 文書を作れる。
-     合わなければ「いまのパスワードを入れてください」と伝える（勝手に変えない）。
+   ★2026-12-24 発注者確定（B1）「解除済みの方をもう一度承認するときは、初めのパスワードを作り直して印を立てる」
+     追加はサーバー（functions/src/staff-accounts.js の issueStaffAccount）が行う。既にアカウントがあれば
+     初めのパスワードを作り直して1回だけ表示し、次のログインで16文字以上に変えてもらう。
+     画面がほかの人のパスワードを預かる作り（副アプリでのサインイン）はやめた。
 
    ★ここで守ること
-     1) 新規のときは従来どおりアカウントを作る
-     2) 既にあるときは本人確認して承認する（reused を返す）
-     3) パスワードが違うときは、何をすればよいか分かる文言を出す
-     4) 氏名を空で送っても、前に入っていた氏名を消さない
-     5) ログイン中の職員のセッションを奪わない（副アプリでやる）
+     1) 画面が職員のアカウントを作らない・ほかの人のパスワードでサインインしない（副アプリを使わない）
+     2) 追加・再発行はサーバーを呼ぶ
+     3) 既にあるアカウントは「承認し直した」と伝える（新しく作ったのか戻したのか分かる）
+     4) 初めのパスワードは画面の state にだけ持ち、閉じたら消す（知らせ・console・localStorage に出さない）
+     5) 解除済みの方の説明が「いまのパスワードを入れてください」のままになっていない
 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -28,49 +23,29 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const DIR = path.dirname(fileURLToPath(import.meta.url))
-const SRC = readFileSync(path.join(DIR, 'staffAdmin.js'), 'utf8')
-const UI = readFileSync(path.join(DIR, '..', 'screens', 'Staff.jsx'), 'utf8')
+const noc = (s) => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1').replace(/\{\/\*[\s\S]*?\*\/\}/g, ' ')
+const SRC = noc(readFileSync(path.join(DIR, 'staffAdmin.js'), 'utf8'))
+const ACC = noc(readFileSync(path.join(DIR, 'staffAccounts.js'), 'utf8'))
+const UI = noc(readFileSync(path.join(DIR, '..', 'screens', 'Staff.jsx'), 'utf8'))
+const SERVER = readFileSync(path.join(DIR, '..', '..', 'functions', 'src', 'staff-accounts.js'), 'utf8')
 
-test('既にアカウントがあるときは、本人確認して承認する', () => {
-  assert.ok(/e\.code === 'auth\/email-already-in-use'/.test(SRC),
-    '既に登録されている場合を見分けていない')
-  assert.ok(/authMod\.signInWithEmailAndPassword\(secAuth, email\.trim\(\), password\)/.test(SRC),
-    '入力されたパスワードで本人確認していない')
-  assert.ok(/reused = true/.test(SRC), '承認し直したことを返していない')
+test('画面が職員のアカウントを作らない・ほかの人のパスワードでサインインしない', () => {
+  for (const [name, s] of [['staffAdmin.js', SRC], ['staffAccounts.js', ACC], ['Staff.jsx', UI]]) {
+    assert.ok(!/createUserWithEmailAndPassword/.test(s), `${name} に画面からのアカウント作成が残っている`)
+    assert.ok(!/initializeApp\(cfg, 'staff-admin-'/.test(s), `${name} に副アプリが残っている`)
+  }
+  assert.ok(!/export async function addStaff/.test(SRC), '画面で追加する addStaff が残っている')
 })
 
-test('パスワードが違うときは、何をすればよいか分かる', () => {
-  assert.ok(/auth\/wrong-password' \|\| e2\.code === 'auth\/invalid-credential'/.test(SRC),
-    'パスワード違いを見分けていない')
-  assert.ok(/いまの パスワードを入れてください|いまのパスワードを入れてください/.test(SRC),
-    '何をすればよいか書いていない')
-  /* ★2026-12-23 画面に作りの言葉（Firebase コンソール）を出さない。頼る先を書く。
-     アプリの中に他人のパスワードを設定し直す手段は無いので「管理者が設定し直します」とは書かない（行き止まりになる）。
-     どこで設定し直すかは staffAdmin.js のコメントに残してある */
-  assert.ok(/分からないときは、このアプリを用意した担当者にお知らせください/.test(SRC), '分からないときに頼る先を書いていない')
-  assert.ok(!/管理者が設定し直します/.test(SRC), 'アプリの中に手段が無いのに「管理者が設定し直します」と書いている')
-  assert.ok(!/throw new Error\([^)]*Firebase/.test(SRC), '画面に出る文に作りの言葉（Firebase）が残っている')
+test('追加・再発行はサーバーを呼ぶ', () => {
+  assert.ok(/call\('issueStaffAccount'/.test(ACC) && /call\('reissueStaffPassword'/.test(ACC), 'サーバーの口を呼んでいない')
+  assert.ok(/await issueStaffAccount\(form\)/.test(UI), '「職員を追加」がサーバーを呼んでいない')
+  assert.ok(/await reissueStaffPassword\(reTarget\.uid\)/.test(UI), '「パスワードを再発行」がサーバーを呼んでいない')
 })
 
-test('新規のときは従来どおりアカウントを作る', () => {
-  assert.ok(/createUserWithEmailAndPassword\(secAuth, email\.trim\(\), password\)/.test(SRC),
-    'アカウント作成の経路が消えている')
-})
-
-test('氏名を空で送っても、前に入っていた氏名を消さない', () => {
-  assert.ok(/\{ merge: true \}/.test(SRC), 'merge で書いていない（前の情報が消える）')
-  assert.ok(/if \(name\) rec\.name = name/.test(SRC), '氏名の入れ方が変わっている')
-  assert.ok(/else if \(!reused\) rec\.name = ''/.test(SRC),
-    '承認し直しのときに氏名を空で上書きしている')
-})
-
-test('ログイン中の職員のセッションを奪わない', () => {
-  /* 副アプリで作る／確認する。終わったら必ず片付ける。 */
-  assert.ok(/initializeApp\(cfg, 'staff-admin-'/.test(SRC), '副アプリを使っていない')
-  const outs = (SRC.match(/authMod\.signOut\(secAuth\)/g) || []).length
-  assert.ok(outs >= 2, `副アプリからサインアウトしていない経路がある（${outs}か所。作成と確認の2か所必要）`)
-  const dels = (SRC.match(/deleteApp\(sec\)/g) || []).length
-  assert.ok(dels >= 3, `副アプリを片付けていない経路がある（${dels}か所）`)
+test('解除済みの方は、初めのパスワードを作り直して印を立てる（サーバー）', () => {
+  assert.ok(/await deps\.auth\.updateUser\(uid, \{ password \}\)/.test(SERVER) && /reused = true/.test(SERVER), '作り直していない')
+  assert.ok(/issuedMark\(deps, caller, reused \? 'reissue' : 'issue'\)/.test(SERVER), '印を立てていない')
 })
 
 test('画面が「追加」と「承認し直し」を言い分ける', () => {
@@ -78,7 +53,13 @@ test('画面が「追加」と「承認し直し」を言い分ける', () => {
     '新しく作ったのか戻したのか分からない')
 })
 
-test('戻せることが注記に書いてある', () => {
-  assert.ok(/もう一度使っていただくときは/.test(UI), '戻し方が書いていない')
-  assert.ok(/同じメールアドレスと、その方のいまのパスワード/.test(UI), '何を入れればよいか書いていない')
+test('初めのパスワードは画面の state にだけ持つ', () => {
+  assert.ok(/setIssued\(\{ who:[^}]*password: r && r\.password/.test(UI), '1回だけ表示する置き場が無い')
+  assert.ok(/onClose=\{\(\) => setIssued\(null\)\}/.test(UI), '閉じても消えない')
+  assert.ok(!/showToast\([^)]*password/.test(UI) && !/console\.[a-z]+\([^)]*password/.test(UI) && !/localStorage/.test(UI), 'パスワードを知らせ・console・localStorage に出している')
+})
+
+test('解除済みの方の説明が新しい作りに合っている', () => {
+  assert.ok(!/その方のいまのパスワード/.test(UI), '「いまのパスワードを入れてください」のまま')
+  assert.ok(/初めのパスワードを作り直して表示します/.test(UI), '作り直すことが書かれていない')
 })

@@ -340,6 +340,14 @@ node scripts/freeze-past-scores.mjs --revert ~/cruto-data-archive/motion-score-f
 | :-- | :-- | :-- | :-- | :-- |
 | （未実行。実行したらここに書く） | | | | |
 
+### 職員に「初めのパスワードのまま」の印を付ける（★2026-12-24・用意しただけ）
+
+`functions/scripts/flag-staff-must-change.mjs`。順番: 配信（main マージ）→ 試験用アカウントで発行→初回変更→業務画面まで通す → 下見（`--project cruto-motion`）→ 件数を報告して合図を待つ → `--write`。戻すときは `--revert <控えの場所> --write`。
+
+| 実行日 | 誰が | 付けた件数 | 控えの場所 | 備考 |
+| :-- | :-- | :-- | :-- | :-- |
+| （未実行） | | | | |
+
 ## ビルド手順
 
 ```bash
@@ -496,7 +504,13 @@ Firebase Auth の self-signup が開いているため、第三者が作った�
 ③は `cfg.apiKey` が空のとき検査ごと飛ばす実装で、CI が作る `.env` に `OCR_API_KEY` が
 入っていないため常に空＝実質無認証の公開エンドポイントだった（Document AI を誰でも回せた）。
 
-**守り方。** `scripts/check-rules-staff.mjs`（25件・`npm run check` に登録）が3か所をまとめて検査する。
+**★2026-12-24 3か所とも「初めのパスワードのまま」の印（`staff/{uid}.mustChangePassword == true`）も見る。**
+印のある職員は、変えるまで職員として扱わない（自分の `staff` を読むことと `changeFirstPassword` だけは通る）。
+印を立てるのは発行・再発行（Functions）・`grant-staff.mjs`・印付けスクリプト、外すのは `changeFirstPassword` だけ。
+`staff` は画面から作れない・氏名しか直せない。設計は `docs/data-design.md`「職員の初回パスワード変更」。
+エミュレータの検査は `scripts/check-rules-firstpw.mjs`（`check.yml` で走る。この端末でも arm64 の Java で起動できた）。
+
+**守り方。** `scripts/check-rules-staff.mjs`（`npm run check` に登録）が3か所をまとめて検査する。
 「ログインしていれば通す」書き方に戻すと落ちる。
 
 **★エミュレータでは検証できない。**

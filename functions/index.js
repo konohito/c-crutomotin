@@ -5,7 +5,7 @@
    フロントの src/lib/ocr.js から呼ばれる。
    ★どちらの読み取り方(Document AI / Gemini)を使うかの判定は src/ocrengine.js の 1 か所。
      ここには分岐を書かないこと。 */
-const { onRequest } = require('firebase-functions/v2/https')
+const { onRequest, onCall, HttpsError } = require('firebase-functions/v2/https')
 const { onObjectFinalized } = require('firebase-functions/v2/storage')
 const { setGlobalOptions } = require('firebase-functions/v2')
 const admin = require('firebase-admin')
@@ -15,6 +15,8 @@ const { FieldValue } = require('firebase-admin/firestore')
 const cfg = require('./src/config')
 const { parseStoragePath } = require('./src/recognition')
 const { recognizeSheetImage } = require('./src/ocrengine')
+const { isMarked } = require('./src/first-password')
+const staffAccounts = require('./src/staff-accounts')
 
 admin.initializeApp()
 
@@ -75,6 +77,12 @@ async function requireStaff(req, res) {
   }
   if (!snap.exists) {
     res.status(403).json({ ok: false, error: '閲覧権限がありません' })
+    return null
+  }
+  /* ★2026-12-24 初めのパスワードのままの職員は、変えるまで使えない（firestore.rules・storage.rules の isStaff() と同じ判定）。
+     判定は functions/src/first-password.js の isMarked の1か所。 */
+  if (isMarked(snap.data())) {
+    res.status(403).json({ ok: false, error: 'パスワードを変えてからお使いください' })
     return null
   }
   return decoded
@@ -168,3 +176,28 @@ exports.onSheetImageUpload = onObjectFinalized({ memory: '1GiB', timeoutSeconds:
     await touchBatch().catch(() => {})
   }
 })
+
+/* ★2026-12-24 職員の発行・再発行と、初めのパスワードからの変更（docs/data-design.md「職員の初回パスワード変更」§7）。
+   本体は src/staff-accounts.js。ここは onCall で包むだけ（export しないとデプロイされない）。
+   ★パスワードの値は console に出さない（log はわざと値を受けない形にしてある）。 */
+function staffDeps() {
+  return {
+    db: admin.firestore(),
+    auth: admin.auth(),
+    now: () => FieldValue.serverTimestamp(),
+    nowSec: () => Math.floor(Date.now() / 1000),
+    log: (o) => console.log(JSON.stringify(o)),
+  }
+}
+const wrapCall = (fn) => onCall(async (req) => {
+  try {
+    return await fn(staffDeps(), { auth: req.auth, data: req.data })
+  } catch (e) {
+    if (e instanceof staffAccounts.CallError) throw new HttpsError(e.code, e.message)
+    console.error(JSON.stringify({ action: 'staff.call.error', code: (e && e.code) || '' }))
+    throw new HttpsError('internal', 'うまくいきませんでした。時間をおいてもう一度お試しください。')
+  }
+})
+exports.issueStaffAccount = wrapCall(staffAccounts.issueStaffAccount)
+exports.reissueStaffPassword = wrapCall(staffAccounts.reissueStaffPassword)
+exports.changeFirstPassword = wrapCall(staffAccounts.changeFirstPassword)

@@ -4,6 +4,8 @@ import { beginStaffIdle, beginOrSignOut, isStaffBoot } from '../lib/idle.js'
 import { loadRealData } from '../lib/realdata.js'
 import { loadPortalData } from '../lib/techo.js'
 import { getStaffProfile } from '../lib/staffAdmin.js'
+import { getOwnStaffGate } from '../lib/staffAccounts.js'
+import FirstPassword from '../screens/FirstPassword.jsx'
 import { errText } from '../lib/errmsg.js'
 import Login from '../screens/Login.jsx'
 import Portal from '../screens/Portal.jsx'
@@ -66,6 +68,24 @@ function NoAccess() {
 // 職員権限が無い場合は、利用者アカウント(portalUsers)を確認して本人の電子手帳を表示する。
 // どちらでもなければ NoAccess を表示する。
 function RealDataBoot({ user, children }) {
+  /* ★2026-12-24 まず自分の staff 文書を見る（loadRealData より先）。初めのパスワードのままなら変更の画面だけを出す。
+       先に台帳を読むと、ルールに断られて「閲覧権限がありません」になり、変更の画面にたどり着けない。
+       'none'（文書が無い＝手帳の利用者・未承認）は従来どおり下の流れへ。手帳の利用者には何もかけない。 */
+  const [gate, setGate] = useState(null)
+  const [gateTries, setGateTries] = useState(0)
+  useEffect(() => {
+    let alive = true
+    setGate(null)
+    getOwnStaffGate(user && user.uid).then((g) => { if (alive) setGate(g) })
+    return () => { alive = false }
+  }, [user, gateTries])
+  if (gate === null) return <AuthSplash label="確認しています…" />
+  if (gate === 'error') return <LoadFailed message="" onRetry={() => setGateTries((n) => n + 1)} />
+  if (gate === 'must' || gate === 'must-reissued') return <FirstPassword reissued={gate === 'must-reissued'} onDone={() => setGateTries((n) => n + 1)} />
+  return <RealDataBody user={user}>{children}</RealDataBody>
+}
+
+function RealDataBody({ user, children }) {
   const [res, setRes] = useState(null)
   const [tries, setTries] = useState(0)   // 「やり直す」で読み込み直すためのカウンタ
   const [portalU, setPortalU] = useState() // undefined=未確認 / null=利用者でもない / それ以外=利用者本人

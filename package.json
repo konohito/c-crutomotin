@@ -26,6 +26,7 @@
     "check:pdfgroup": "node --test src/lib/pdfGroupSplit.test.mjs",
     "check:sheetcount": "node scripts/check-sheet-count.mjs",
     "check:rules": "node scripts/check-rules-staff.mjs",
+    "check:rules:emu": "node scripts/check-rules-firstpw.mjs",
     "check:runtime": "node scripts/check-node-runtime.mjs",
     "check:examiners": "node scripts/check-examiners.mjs",
     "check:inbodyonly": "node scripts/check-inbody-only.mjs",

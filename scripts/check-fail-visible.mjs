@@ -157,9 +157,17 @@ console.log('== ログインの前後に出る画面は、ログイン画面と�
   ok(!/horizontalOrange/.test(ag), 'AuthGate: 会社ロゴを読み込んでいない')
 }
 
-console.log('== パスワードが分からないときの案内は 4 か所とも同じ言い方 ==')
+console.log('== パスワードが分からないときの案内は 2 か所とも同じ言い方（手帳の利用者） ==')
 {
-  for (const f of ['src/lib/staffAdmin.js', 'src/lib/techo.js', 'src/screens/Staff.jsx', 'src/screens/TechoList.jsx']) {
+  /* ★2026-12-24 職員のパスワードが分からないときは、職員管理の「パスワードを再発行」で作り直せるようになった
+     （発注者確定）。職員の側（staffAdmin.js・Staff.jsx）はその案内に変わったので、ここは手帳の利用者の2か所だけを見る。
+     職員の側は「再発行」の案内があることと、行き止まりの言い方が無いことを見る。 */
+  for (const f of ['src/lib/staffAdmin.js', 'src/screens/Staff.jsx']) {
+    const s = strip(read(f))
+    ok(!/管理者が設定し直します/.test(s), `${f}: 「管理者が設定し直します」（アプリに手段が無く行き止まり）が残っていない`)
+  }
+  ok(/パスワードを再発行/.test(strip(read('src/screens/Staff.jsx'))), 'src/screens/Staff.jsx: パスワードが分からない職員のための「パスワードを再発行」がある')
+  for (const f of ['src/lib/techo.js', 'src/screens/TechoList.jsx']) {
     const s = strip(read(f))
     ok(/このアプリを用意した担当者にお知らせください/.test(s), `${f}: 頼る先が書いてある`)
     ok(!/管理者が設定し直します/.test(s), `${f}: 「管理者が設定し直します」（アプリに手段が無く行き止まり）が残っていない`)
