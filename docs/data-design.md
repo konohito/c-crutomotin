@@ -299,7 +299,7 @@ function isStaff() {
 
 - 開いたままの古い画面（タブ）: 追加だけが断られる。読み書きは従来どおり。`NewVersionBar` で開き直しを促す。
 - 手順: ①PR で CI（`check.yml`・エミュレータ検査を含む）が緑 → ②夜間など使う人が少ない時間にマージ → ③Actions の成功を確かめる → ④職員のアカウントで「取込」「当日参加」を開き、用紙の画像が出ること・1枚上げられることを実機で確かめる（Storage のクロスサービス） → ⑤エミュレータで済ませた印つきの流れを、本番では試験用アカウント1つで発行→初回変更→業務画面まで通す → ⑥印付けスクリプトを下見 → 判断を仰ぐ → `--write`。
-- 必要な権限の確認: Functions の実行 SA が Firebase Auth の管理（`createUser` / `updateUser` / `revokeRefreshTokens`）を行えること、デプロイ SA が `onCall` の Cloud Run に公開の起動権限を付けられること（`recognizeSheet` が公開で動いているので同じ権限はあるはず。初回は確かめる）。
+- 必要な権限の確認: Functions の実行 SA が Firebase Auth の管理（`createUser` / `updateUser` / `revokeRefreshTokens`）を行えること、デプロイ SA が `onCall` の Cloud Run に公開の起動権限を付けられること（★2026-12-24 点検で訂正：`recognizeSheet` は本番で 403＝公開になっていない。「同じ権限はあるはず」は誤り。出したあと `functions/scripts/check-callables.mjs` で確かめる。§16-2）。
 
 ## 11. 戻し方
 
@@ -409,3 +409,58 @@ Functions（エミュレータではなく偽物の `db` / `auth` を渡す単�
 ### 15-追加. 再発行の記録と本人への知らせ（2026-12-24・発注者確定）
 - 再発行できる人は今と同じ（承認済みで変更を済ませた職員なら誰でも）。そのかわり、作り直したこと（だれが＝by・だれのを＝target・いつ＝at）を `pwReissueLog/{時刻_対象uid}` に1件ずつ足す。書くのはサーバーの `reissueStaffPassword` だけ（ルールは read: 承認済みの職員／write: false）。パスワードの値は入れない。staff 文書の `pwIssuedBy`・`pwIssuedAt` は次の再発行で上書きされるので、消えない記録は別の入れ物にした。
 - 作り直された本人には、次のログインの変更の画面に「パスワードが再発行されました。」と1行出す（`staff.mustChangeSource === 'reissue'` のとき。解除済みの方の承認し直しも同じ扱い）。
+
+## 16. 配信前の最終点検（2026-12-24）の直し：初回の変更・関数が呼べるか・出す順（この節が上より優先）
+
+点検の控えはワークスペースの `audit-20261224-tsucruto-cvf-motion-catalina.md`（番号 M-1〜M-8）。実在の氏名・メールアドレス・uid は書かない。
+
+### 16-1. M-1 初めのパスワードを作り直した印でだけ変えられる
+- 起きていたこと：印付けスクリプト（`flag-staff-must-change.mjs`）は印を立てるだけでパスワードを作り直さない。対象はまさに「以前配ったパスワードのままの人」なので、そのパスワードを知る別の人が先に入って `changeFirstPassword` を済ませると、印が外れて正規の職員になり、本人は締め出される。
+- 決まり：`changeFirstPassword` が通すのは `staff.mustChangeSource` が **`issue`・`reissue`・`grant-staff`** のどれか（サーバーか道具が初めのパスワードを作り直した印）のときだけ。印付けスクリプトの印（`backfill-20261224`）・出どころの欄が無い印・知らない値は `failed-precondition`（「パスワードの再発行が必要です」）で断り、何も書かない。
+  - 正は `functions/src/first-password.js` の `CHANGEABLE_SOURCES`。画面の写しは `src/lib/first-password.js`（値は `functions/test/staff-accounts.test.cjs` が突き合わせる）。
+  - 画面：`getOwnStaffGate` が `must-ask` を返し、変更の画面の代わりに「職員管理の画面を使える職員に『パスワードを再発行』を頼んでください」とログアウトだけを出す。
+  - ルール・`requireStaff` は変えない（印のある人は今までどおり何もできない）。
+  - ★あわせて、そのログインが**作り直したあと**のものかを確かめる：券のログインの時刻（`auth_time`）が、Auth の `tokensValidAfterTime`（作り直したあとにログインを切った時刻）より後でなければ断る（同じ秒も断る）。以前のパスワードで入って手元に持っていた券（最大1時間使える）で、再発行の直後に先に変えるのを防ぐ。`onCall` は券の取り消しを見ないので関数で比べる。
+  - 再発行でログインを切れなかったときは、作り直したパスワードを渡さずに失敗を返す（印は立ったまま＝閉じる側。もう一度押す）。
+- 道具 `grant-staff.mjs`：手帳の利用者（`@techo.cruto-motion.app`・`portalUsers` がある人）は職員にせず止まる（`issueStaffAccount` と同じ）。印を付けるときは初めのパスワードも作り直して、その場に1回だけ出す（保存しない）。順番は「印 → パスワード → ログインを切る」（再発行と同じく閉じる側）。`pwIssuedAt`・`pwIssuedBy:'script:grant-staff'` を残す。`--no-must-change` のときはパスワードに触らない。
+- 自分で変えたことのある人：印付けスクリプトは既定で外す（§15 N4 のまま。`--include-changed` で含める）。
+- **だれにも再発行してもらえない最初の1人**：再発行できるのは「承認済みで印の無い職員」だけ。全員に印を付けると、だれも再発行できず全員が止まる。
+  - 印付けスクリプトは、付けたあとに再発行できる職員（Auth のアカウントがあり、止めておらず、印が無く、今回の対象でもない人）の人数を出し、**0 人になるときは `--write` でも書かずに止まる**（終わりの数 3）。
+  - 手順：印を付ける前に、発注者（または管理の担当の1人）が自分の端末で `GOOGLE_CLOUD_PROJECT=cruto-motion node functions/scripts/grant-staff.mjs <自分のメール>` を流す → 出た初めのパスワードで入り、16文字以上に変える（`pwChangedAt` が付く＝印付けスクリプトの対象から外れる）。この人がほかの人に再発行する。
+- 戻し方：`changeFirstPassword` の出どころの判定を外す（`first-password.js` の1行）。印付けスクリプトの印は `--revert` で外せる（§9 のまま）。
+
+### 16-2. M-2 関数が画面から呼べるか
+- 確かめた事実（firebase-tools のコード）：呼び出しの権限（Cloud Run の `allUsers` に `roles/run.invoker`）は、callable と onRequest を**初めて作るときだけ**付ける（`release/fabricator.js` の `setV2InvokerCreate`）。直すときは付け直さない。付けるのに失敗しても配信は警告だけで続く。firebase-functions 6.6 の `onCall` には呼べる人の指定が効かない（callable の宣言に `invoker` が載らない）＝**コードで「公開」と書いて直すことはできない**。
+- `recognizeSheet` の本番 403（点検の実測：Cloud Run の IAM が空・ログインなしで 403）について：
+  - コードでは `onRequest` に `invoker` の指定が無い＝既定（初めて作るときに公開を付ける）。**意図して閉じた形跡はない**（コメント・設計・ワークフローのどこにも無い）。初めの配信で権限を付けるのに失敗した（組織のポリシーで `allUsers` を付けられない、配信の SA に `run.services.setIamPolicy` が無い、など）と推定する。今回は本番の設定を読めなかった（手元の gcloud の認証が切れていた）ので、どれかは確かめていない。
+  - **画面からは呼ばれていない**：呼ぶのは取り込み画面の「1 枚だけ読み取りを試す」だけで、それは `VITE_OCR_ENDPOINT` があるときだけ出る。本番のビルド（`.env.hosting`・`deploy-production.yml`）にはこの値が無い＝ボタン自体が出ない。本番の取り込みは Storage のトリガ（`onSheetImageUpload`）で、呼び出しの権限は関係ない。→ **職員の仕事に影響は無い。不具合として直す必要は今は無い**（放っておいてよい。使うなら権限を付ける）。
+  - ただし同じことが新しい3関数で起きると、職員の追加・再発行・初回の変更が全部できない。
+- 直し：出したあとに確かめる道具 `functions/scripts/check-callables.mjs --project cruto-motion` を足した（読むだけ。ログインなしで POST し、関数が自分の言葉で断れば「呼べる」、入口の 403 の HTML なら「呼べない」。見分け方は `functions/src/callable-probe.js`、検査は `functions/test/callable-probe.test.cjs`）。呼べないときは発注者の合図で `gcloud run services add-iam-policy-binding <小文字の関数名> --region asia-northeast1 --member=allUsers --role=roles/run.invoker --project cruto-motion`。組織のポリシーで断られたら止めて相談。
+
+### 16-3. M-4 自分で作ったアカウント
+- Auth の新規登録を閉じるのは、手帳の発行が画面（副アプリの `createUserWithEmailAndPassword`）で行われている間はできない（閉じると手帳を発行できない）。Auth の設定は手順に書くだけ（16-5）。
+- ルールで「承認済みの職員・登録済みの手帳の本人以外は何もできない」ことを、エミュレータの検査で固定した（`scripts/check-rules-firstpw.mjs` の 14：全部の文書・一覧の読み、台帳・測定・取り込み・手帳・削除の控え・再発行の記録の作成、自分を職員や手帳の本人に結びつける、用紙の画像）。ルール自体はもとから閉じていたので変えていない。
+
+### 16-4. M-6・M-7・M-8 出す順（§10 に足す）
+- **M-8**：①main にマージ → ②Actions の成功（関数の一覧に新しい3関数と `syncPortalProfile` がある）→ ③**`node functions/scripts/check-callables.mjs --project cruto-motion` で4つとも「呼べる」**（`recognizeSheet` は 16-2 のとおり「呼べない」でもよい。3関数が呼べないときはここで止め、権限を付けてからもう一度確かめる）→ ④試験用アカウントで発行 → 初回の変更 → 業務画面まで → ⑤16-1 の「最初の1人」→ ⑥印付けスクリプトの下見（「付けたあとも再発行できる職員」が1人以上）→ 合図 → `--write` → ⑦印の付いた人に1人ずつ再発行して渡す。
+- **M-7（過去の点の固定）**：`--before` は**マージの直前の時刻**にする。順番は「①下見 → ②固定（`--before` ＝いま）→ ③下見で0件 → **すぐに**マージ」（間を空けない）。マージと配信のあとにもう一度下見（書かない）して、「固定する対象」の件数を報告する（配信のあいだに古い画面で作られた記録の数。0 でなくても配信のあとは流さない＝§「過去の点を固定する」のとおり。件数を見て判断を仰ぐ）。開いたままの古いタブは `NewVersionBar` で開き直してもらう。
+- **M-6（WIF の絞り）**：直していない（CI と WIF の設定は変えない）。事実：`deploy-production.yml` は `main` と `production` の両方の push で本番一式を出す。WIF の条件はリポジトリまで（枝で絞っていない）で、配信の SA は Editor（点検の実測）。→ 当面の運用：**`production` 枝へ push しない**（作らない・使わない）。本番に出すのは main のマージだけ。直し方の案（判断事項）：①`deploy-production.yml` の `branches` から `production` を外す ②WIF のプロバイダの `attributeCondition` に `assertion.ref == 'refs/heads/main'` を足す（またはジョブに `environment: production` と保護の決まり）③配信の SA を Editor から必要な役割だけに絞る。
+
+### 16-5. Auth の設定（コンソール・手順に書くだけ。今回は変えない）
+- 新規登録（「作成を許可」）は**外さない**：手帳の発行が画面で `createUserWithEmailAndPassword` を使っているので、外すと手帳を発行できなくなる。外すのは手帳の発行をサーバーに移してから（§14 N6・N7）。自分で作ったアカウントは 16-3 のとおり何もできない。
+- パスワードのポリシー：「必須にする」・最低 **16文字**（職員の初回の変更と同じ）にしたいが、手帳の利用者の初めのパスワード（`genPassword`）の長さと合わせて決める（短いと手帳の発行が断られる）。決めるまでは「通知だけ」でもよい。
+
+## 17. 手帳の本人に見せる項目（2026-12-24 点検 M-5）
+
+- 起きていたこと：手帳の本人は `users/{id}` を丸ごと読めた（ルールの `isPortalOwner`）。台帳には職員だけの項目（気づきメモ `memos`・備考 `note`・電話 `phone`・介護度 `careLevel`・印 `flags`・外部の番号 `extId`）がある。ルールは文書ごとにしか読みを分けられない。
+- 形：新しい `portalProfiles/{userId}`（文書 ID は参加者 ID）。中身は `functions/src/portal-profile.js` の `PORTAL_FIELDS` だけ（氏名・かな・性別・生年・生年月日・年齢・市町村・行政区・地区・会場・当日参加の印・測定の索引 `measKeys`・手帳のアカウント `portal`・地区の履歴・統合の印）＋`syncedAt`。手帳の画面（`toEngineUser`）が読む項目のうち、写さないのは職員だけの項目だけ（`functions/test/portal-profile.test.cjs` が突き合わせる）。
+- 書く：Functions の `syncPortalProfile`（`users/{userId}` の書き込みのたびに動く。届いた知らせの中身ではなく**いまの台帳を読み直して**写す＝知らせの順番が前後しても古い中身で上書きしない・消した人の写しをよみがえらせない。失敗したら再試行する。比べるときは項目の並びに依らない）だけ。手帳のアカウントがある人（`users.portal` がある人）だけ写す。無い人・台帳から消した人の写しは消す。同じ中身なら書かない。ルールでは `write: false`。
+  - 台帳を書く口は画面のあちこち（保存・取り込み・統合・測定の索引）にあるので、画面では写さない（同期の責任は関数1か所）。
+- 読む：職員と、その手帳の本人（`isPortalOwner(userId)`）。`users` の読みから `isPortalOwner` を外した（職員だけ）。手帳の画面（`techo.js` の `loadPortalData`）は写しを読む。測定（`measurements`）と手帳（`techo`）は今までどおり。
+- 索引：要らない（文書を名指しで読む）。
+- 既存データの移し方：本番の手帳の利用者は0人（点検の実測）。**移すデータは無い**。もし居たら、その方の台帳を職員の画面で1回保存すると写る（関数が動く）。
+- 出す順：main のマージで画面・ルール・関数が同じ配信で出る。関数が出るまでの数分、手帳の本人は自分のデータを読めない（「読み込めませんでした」）。いまは使う人が0人なので影響なし。
+  - ★このプロジェクトで Firestore のトリガーを出すのは初めて。配信の途中で関数だけ失敗し、ルールだけ先に出ることがありうる。出したあとに `gcloud functions list --project cruto-motion --regions asia-northeast1` で `syncPortalProfile` があることを確かめる（無ければ Actions を見て再実行）。
+  - 手帳を発行した直後の数秒は、写しができるまで本人が入っても「閲覧権限がありません」になる。渡すときは少し待ってから入ってもらう。
+- 残すもの：測定の文書には `examiner`（測った職員の名前）が入っていて、本人が読める。前から。分けるなら同じ形（写し）にする（判断事項）。
+- 戻し方：`users` の読みに `|| isPortalOwner(userId)` を戻し、`loadPortalData` を `users` に戻す（写しは残っても害は無い）。

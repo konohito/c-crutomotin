@@ -8,7 +8,7 @@ import { errText } from '../lib/errmsg.js'
    ★ここから先へは進めない（台帳の読み込み・業務画面は、変え終えてから）。ログアウトはできる。
    ★見た目はログイン画面と同じ枠（login.css の mlg）。長い説明はヘルプ（?）に畳む。
    ★変えられたら onDone を呼ぶ（AuthGate が自分の staff を読み直して先へ進む）。 */
-export default function FirstPassword({ onDone, reissued = false }) {
+export default function FirstPassword({ onDone, reissued = false, needReissue = false }) {
   const [f, setF] = useState({ cur: '', next: '', next2: '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -29,6 +29,20 @@ export default function FirstPassword({ onDone, reissued = false }) {
       setErr(errText(ex, '変えられませんでした。通信を確認してもう一度お試しください'))
       setBusy(false)
     }
+  }
+  /* ★2026-12-24 点検 M-1：以前配ったパスワードのままの方（印付けスクリプトの印）は、ここでは変えられない。
+       そのパスワードを知るほかの人が先に変えられてしまうため、再発行してもらった初めのパスワードで入り直してもらう（サーバーも断る） */
+  if (needReissue) {
+    return (
+      <main className="mlg">
+        <h1 className="mlg-giant">Motion</h1>
+        <div className="mlg-body" data-need-reissue="1">
+          <p className="mlg-h">パスワードの再発行が必要です</p>
+          <p className="mlg-p">職員管理の画面を使える職員に「パスワードを再発行」を頼み、新しく受け取ったパスワードで入り直してください。</p>
+          <button className="mlg-btn mlg-btn-sub" type="button" onClick={() => signOutUser()}>ログアウト</button>
+        </div>
+      </main>
+    )
   }
   return (
     <main className="mlg">

@@ -7,6 +7,7 @@
      ここには分岐を書かないこと。 */
 const { onRequest, onCall, HttpsError } = require('firebase-functions/v2/https')
 const { onObjectFinalized } = require('firebase-functions/v2/storage')
+const { onDocumentWritten } = require('firebase-functions/v2/firestore')
 const { setGlobalOptions } = require('firebase-functions/v2')
 const admin = require('firebase-admin')
 // FieldValue はモジュラー import で取得する(admin.firestore.FieldValue はランタイム/バージョンにより
@@ -17,6 +18,7 @@ const { parseStoragePath } = require('./src/recognition')
 const { recognizeSheetImage } = require('./src/ocrengine')
 const { isMarked } = require('./src/first-password')
 const staffAccounts = require('./src/staff-accounts')
+const { portalProfileOf, sameProfile } = require('./src/portal-profile')
 
 admin.initializeApp()
 
@@ -201,3 +203,21 @@ const wrapCall = (fn) => onCall(async (req) => {
 exports.issueStaffAccount = wrapCall(staffAccounts.issueStaffAccount)
 exports.reissueStaffPassword = wrapCall(staffAccounts.reissueStaffPassword)
 exports.changeFirstPassword = wrapCall(staffAccounts.changeFirstPassword)
+
+/* ★2026-12-24 点検 M-5 手帳の本人に見せる項目だけを portalProfiles/{id} に写す（docs/data-design.md §17）。
+   本体は src/portal-profile.js。台帳が変わるたびに写し直す（同期の責任はここ1か所）。
+   ★台帳を直すのは画面のあちこち（保存・取り込み・統合・測定の索引）なので、画面の側では写さない。
+   ★写しが同じなら書かない（無駄な書き込みと、関数の呼び返しをしない）。 */
+/* ★届いた知らせの中身（event.data.after）では写さない。知らせは順番どおりに届くとは限らず、古い中身で上書きしたり、
+     消した人の写しをよみがえらせたりする。いまの台帳を読み直して、その中身で写す（何度動いても同じ結果）。失敗したら再試行する */
+exports.syncPortalProfile = onDocumentWritten({ document: 'users/{userId}', memory: '256MiB', timeoutSeconds: 30, retry: true }, async (event) => {
+  const db = admin.firestore()
+  const now = await db.doc('users/' + event.params.userId).get()
+  const next = portalProfileOf(now.exists ? now.data() : null)
+  const ref = db.doc('portalProfiles/' + event.params.userId)
+  const cur = await ref.get()
+  if (!next) { if (cur.exists) await ref.delete(); return }
+  const { syncedAt: _s, ...curData } = cur.exists ? cur.data() : {}
+  if (cur.exists && sameProfile(curData, next)) return
+  await ref.set({ ...next, syncedAt: FieldValue.serverTimestamp() })
+})

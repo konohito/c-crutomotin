@@ -190,7 +190,8 @@ export async function loadPortalData(authUid) {
     const map = await fs.getDoc(fs.doc(db, 'portalUsers', authUid))
     if (!map.exists()) return null
     const userId = map.data().userId
-    const usnap = await fs.getDoc(fs.doc(db, 'users', userId))
+    /* ★2026-12-24 点検 M-5：本人は台帳（users）を読めない。本人に見せる項目の写し（portalProfiles。Functions が写す）を読む */
+    const usnap = await fs.getDoc(fs.doc(db, 'portalProfiles', userId))
     if (!usnap.exists()) return null
     /* 測定は文書 ID を指定して 1 件ずつ取りに行く。
        検索(クエリ)にすると、セキュリティルールが本人確認のために

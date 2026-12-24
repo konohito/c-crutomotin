@@ -94,9 +94,11 @@ service cloud.firestore {
     }
 
     // 利用者台帳。承認職員が閲覧・編集可（氏名・市町村/行政区・介護度・電話 等）。削除は不可。
-    // 電子手帳の利用者本人は自分の文書のみ閲覧可。
+    /* ★2026-12-24 点検 M-5：手帳の利用者本人は、台帳（職員の気づきメモ・備考・電話・介護度を含む）を読めない。
+         本人に見せる項目だけを写した portalProfiles/{userId} を読む（写すのは Functions の syncPortalProfile だけ）。
+         設計: docs/data-design.md §17 */
     match /users/{userId} {
-      allow read: if isStaff() || isPortalOwner(userId);
+      allow read: if isStaff();
       allow create, update: if isStaff();
       /* 削除を許可する（特定不明の方を台帳から外して、データベースをきれいに保つため）。
          画面からの削除は必ず deletedRecords に控えを書いてから行う（src/lib/deletion.js）。
@@ -136,6 +138,12 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['userId', 'year']);
       // 削除を許可する。画面からの削除は deletedRecords に控えを書いてから行う
       allow delete: if isStaff();
+    }
+
+    // ★2026-12-24 点検 M-5 手帳の本人に見せる項目の写し（functions/src/portal-profile.js の PORTAL_FIELDS）。書くのはサーバーだけ
+    match /portalProfiles/{userId} {
+      allow read: if isStaff() || isPortalOwner(userId);
+      allow write: if false;
     }
 
     // 電子手帳の利用者アカウント紐付け（authUid → 参加者ID）。発行・解除は職員のみ。
