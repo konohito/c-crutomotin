@@ -9,11 +9,17 @@
      # エミュレータ
      FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
        GOOGLE_CLOUD_PROJECT=demo-cruto node functions/scripts/grant-staff.mjs test@cruto.jp テスト職員
-   取り消し（承認解除）: 第2引数に --revoke を渡す。 */
+   取り消し（承認解除）: 第2引数に --revoke を渡す。
+   ★2026-12-24 承認した人には「初めのパスワードのまま」の印を付ける（最初のログインで16文字以上に変えてもらう）。
+     付けないときは --no-must-change を足す（例: すでに16文字以上の自分のパスワードで入る管理の担当者）。
+     docs/data-design.md「職員の初回パスワード変更」N3。 */
 import admin from 'firebase-admin'
 
-const email = process.argv[2]
-const arg3 = process.argv[3] || ''
+const rest = process.argv.slice(2)
+const noMustChange = rest.includes('--no-must-change')
+const pos = rest.filter((a) => a !== '--no-must-change')
+const email = pos[0]
+const arg3 = pos[1] || ''
 const revoke = arg3 === '--revoke'
 const name = revoke ? '' : arg3
 const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || 'demo-cruto'
@@ -28,8 +34,10 @@ async function main() {
     await ref.delete()
     console.log(`承認を解除しました: ${email} (uid=${user.uid})`)
   } else {
-    await ref.set({ email, name: name || '', addedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true })
-    console.log(`職員として承認しました: ${email}${name ? '（' + name + '）' : ''} (uid=${user.uid})`)
+    const rec = { email, name: name || '', addedAt: admin.firestore.FieldValue.serverTimestamp() }
+    if (!noMustChange) Object.assign(rec, { mustChangePassword: true, mustChangeSource: 'grant-staff', schemaVersion: 2 })
+    await ref.set(rec, { merge: true })
+    console.log(`職員として承認しました: ${email}${name ? '（' + name + '）' : ''} (uid=${user.uid})${noMustChange ? '' : '。最初のログインでパスワードを変えていただきます'}`)
   }
 }
 main().catch(e => {

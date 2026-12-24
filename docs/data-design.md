@@ -62,7 +62,7 @@
 | 印あり職員 | **拒否**（読み・書きとも） | get 許可（変更画面に回すため） | 拒否 | **許可**（16文字以上・表に無い・5分以内に入り直している・メール/パスワードの券） | 拒否（呼んだ人が印ありなので断る） | **拒否** | **拒否**（403） |
 | 印なし職員 | 従来どおり | 従来どおり | 一覧・get 可／`name` だけ更新可／解除（delete）可／**作成は不可** | 拒否（409「いまは変更を求められていません」） | **許可**（新しい職員は印つきで作られる） | 従来どおり | 従来どおり |
 | 手帳の利用者本人 | 自分の `users` `measurements`(get) `techo` だけ（従来どおり・**何も変えない**） | 文書が無い（読める式はあるが中身は無い） | 拒否 | 拒否（staff 文書が無い） | 拒否 | 拒否（従来どおり） | 拒否（従来どおり） |
-| 「管理者」 | Motion には役割の区分が無い（`docs/削除と復元.md`・`staffAdmin.js:1`「全職員が同じ権限」）。発行・再発行できるのは「承認済みで印の無い職員」＝上の行。**未決 B3** | | | | | | |
+| 「管理者」 | Motion には役割の区分が無い（`docs/削除と復元.md`・`staffAdmin.js:1`「全職員が同じ権限」）。発行・再発行できるのは「承認済みで印の無い職員」＝上の行。**B3 確定：今と同じ** | | | | | | |
 | サーバー（Admin SDK） | ルール対象外 | 印の立て・下ろしの唯一の書き手 | 発行時に作成 | — | — | 対象外 | — |
 
 頻度: 発行・再発行は年に数回、変更は人数ぶん1回ずつ。毎リクエストのルール評価はすでに `staff/{uid}` を1回引いており、件数は増えない（§8）。
@@ -190,7 +190,7 @@ function isStaff() {
   1. 呼んだ人がログイン済み・`sign_in_provider == 'password'`。
   2. 呼んだ人の `staff/{uid}` があり、印が `true` でない（印のある人は発行できない）。
   3. `email` の形（空白を除き、`@` を含み、長さ上限）。`@techo.cruto-motion.app`（手帳の利用者のドメイン）は断る。
-  4. その email の Auth アカウントが既にある場合: `portalUsers/{そのuid}` があれば断る（手帳の利用者を職員にしない）。無ければ「解除済みの方の承認し直し」とみなし、パスワードを作り直す（`reused: true`）。**未決 B1**
+  4. その email の Auth アカウントが既にある場合: `portalUsers/{そのuid}` があれば断る（手帳の利用者を職員にしない）。無ければ「解除済みの方の承認し直し」とみなし、パスワードを作り直す（`reused: true`）。**B1 確定**。すでに `staff/{uid}` がある方は断る（勝手にパスワードを変えない。作り直すのは再発行の口）
   5. 初めのパスワードは `functions/src/initial-password.js`（Cockpit・Circuit と同一内容の生成器）で作る。
 - 書くもの: Auth `createUser({email, password})` または `updateUser(uid, {password})`＋`revokeRefreshTokens(uid)`。そのあと `staff/{uid}` を `set(merge)`: `email` `addedAt`（新規のみ） `name`（渡されたときだけ。空で既存の氏名を消さない＝`staffAdmin.js:100-104` の決まりを引き継ぐ） `mustChangePassword:true` `pwIssuedAt` `pwIssuedBy` `mustChangeSource:'issue'` `schemaVersion:2`。
 - 順番: Auth を作れてから staff を書く。staff を書けなかったら、新しく作った Auth アカウントは消す（作り直しのときはパスワードが変わったまま残るので、応答で「もう一度押してください」と返す）。
@@ -251,7 +251,7 @@ function isStaff() {
 - 一覧の各行に「パスワードを再発行」（自分の行は押せない）。押すと確認 → `reissueStaffPassword` → 1回だけ表示。
 - 一覧に「まだパスワードを変えていません」の印（`mustChangePassword == true` の行）。
 - `addStaff` の副アプリによる作成・既存アカウントへのサインイン（`staffAdmin.js:59-108`）は撤去する。`revokeStaff`・`updateStaffName` はそのまま（ルールで `name` だけ書ける）。
-- ヘルプの文言（`Staff.jsx:136-138`「同じメールアドレスと、その方のいまのパスワードを入れてください」）は新しい作りに合わせて直す（B1 の決定しだい）。
+- ヘルプの文言（`Staff.jsx:136-138`「同じメールアドレスと、その方のいまのパスワードを入れてください」）は「同じメールアドレスを入れると、初めのパスワードを作り直して表示します」に直す（B1 確定）。
 
 ### 8-4. 自動ログアウト（#96）との関係
 
@@ -377,10 +377,10 @@ Functions（エミュレータではなく偽物の `db` / `auth` を渡す単�
 
 ## 14. 未決事項
 
-### 実装を止めるもの
+### 実装を止めるもの → すべて決まった（2026-12-24 発注者確定）
 
-- **B1. 解除済みの方をもう一度承認するときの扱い。** いまは「その方のいまのパスワードで承認し直す」（パスワードは変わらない）。新しい作りでは、サーバーが初めのパスワードを作り直して1回だけ表示し、印を立てる（＝その方のパスワードは変わり、次のログインで16文字以上に変えることになる）。これでよいか。いまのパスワードを残したまま承認する道を残すと、サーバーは本人のパスワードを確かめられないので、画面がその方のパスワードを預かる作り（今日の作り）が残る。
-- **B3. 発行・再発行をしてよい人。** Motion には「管理者」の区分が無く、承認済みの職員は全員同じ権限（`docs/削除と復元.md`・`staffAdmin.js:1`）。この設計では「承認済みで、パスワードの変更を済ませている職員なら誰でも」発行・再発行できる。誰か特定の人に絞るなら、staff に役割の欄（例 `role`）を新しく足すことになり、その欄の書き手とルールの設計が別に要る。
+- **B1. 解除済みの方をもう一度承認するとき** → **初めのパスワードを作り直して印を立てる**。いまのパスワードは預からない（画面が他人のパスワードでサインインする作りはやめる）。`issueStaffAccount` が既存のアカウントを見つけたら `updateUser(password)`＋`revokeRefreshTokens`、印の由来は `reissue`。
+- **B3. 発行・再発行をしてよい人** → **今と同じ**（承認済みで、初めのパスワードの変更を済ませた職員なら誰でも）。役割の欄は足さない。
 
 ### 実装を止めないもの（既定の案で進め、PR 本文に書いて確認する）
 
@@ -395,3 +395,13 @@ Functions（エミュレータではなく偽物の `db` / `auth` を渡す単�
 - **N8. staff を消せるのは承認済みの職員全員（自分も含む）のまま。** 画面は自分を押せないようにしているが、ルールは止めていない。今回は変えない。
 - **N9. 氏名の長さの上限（ルールの `name.size() <= 60`）。** 既存の本番の氏名がこれを超えていないかを下見で確かめる（超えていればその方の氏名の編集だけが断られる）。
 - **N10. `schemaVersion` を staff に置く。** サーバーとスクリプトが書く文書だけに `2` が付き、既存の文書は欄なし（`1` とみなす）。全件に書き足すことはしない。
+
+## 15. 実装で決めたこと（2026-12-24・この節が上より優先）
+
+- **3か所の判定**: `firestore.rules`・`storage.rules` の `isStaff()` は `staffPath()` を `exists` と `get(...).data.get('mustChangePassword', false) != true` で見る。`functions/index.js` の `requireStaff()` は `functions/src/first-password.js` の `isMarked`（`=== true` だけ）で 403。`staff` の `create` は `false`、`update` は `name` だけ（60文字まで）。他の match は1文字も変えていない。
+- **Functions**: `issueStaffAccount`／`reissueStaffPassword`／`changeFirstPassword`（v2 `onCall`・本体は `functions/src/staff-accounts.js`）。生成器と弱いパスワードの表は Cockpit・Circuit から写した（同じ内容・同じハッシュ）。すでに承認されている方への「追加」は断る（`already-exists`。パスワードの作り直しは再発行の口だけ）。`changeFirstPassword` は印を外せなかったとき「パスワードは変わりました…もう一度」と返す（印は残るので次も変更の画面に回る）。
+- **画面**: `AuthGate` が `loadRealData` より先に自分の `staff` を読む（`getOwnStaffGate`）。`must` → `FirstPassword.jsx`、`error` → 読み込み失敗の画面、`none`（手帳の利用者・未承認）と `ok` は従来どおり。変更は「いまのパスワードで入り直す → サーバー → 新しいパスワードで入り直す」（`auth.js` の `changeFirstPassword`）。職員管理は初めのパスワードの入力欄を外し、追加・再発行の結果を1回だけ表示する。`addStaff`（副アプリ）は撤去。
+- **N2（変更の画面でも自動ログアウトを数える）は入れていない。** 変更の画面は `beginStaffIdle` を通らない（今までの「職員と分かったときだけ数える」のまま）。入れるなら `AuthGate` から呼ぶだけで済む。
+- **N4（自分で変えた人の判定）**: Identity Toolkit の `accounts:lookup` の `passwordUpdatedAt` と `createdAt` の差が60秒を超える人を外す。取れない人は付ける側（件数を別に出す）。エミュレータでは、パスワードを持たせて取り込んだアカウントにだけこの時刻が付くことを確かめた（本番で返るかは、下見のときに件数で確かめる）。
+- **印付けスクリプト**: `functions/scripts/flag-staff-must-change.mjs`（既定は下見・`--write`・`--project cruto-motion` 以外では止まる・エミュレータでは `demo-` だけ・知らない引数で止まる・控えは `~/cruto-data-archive/`・書く直前にトランザクションで読み直す・`--revert`）。**用意しただけで実行していない。** `grant-staff.mjs` は既定で印を付ける（`--no-must-change` で付けない）。
+- **検査**: `scripts/check-rules-firstpw.mjs`（Firestore・Storage・Auth のエミュレータ・138件。§12 の 1〜17 と印付けスクリプト）を `check.yml` に足した（Java 21・firebase CLI）。`@firebase/rules-unit-testing` は使わず、ほかのリポジトリと同じく REST に署名なしの券を載せる作りにした（依存を増やさない）。§5 の「Storage エミュレータはクロスサービスに対応していない」は、firebase-tools 15 では対応していた（`firestore.get` まで含めて動いた）。わざと印の判定を外すと 39 件落ちる。`functions/test/staff-accounts.test.cjs`（42件・§12 の 18〜24）を `npm test` に足した。`scripts/check-rules-staff.mjs` に3か所の印・staff の作成と更新・関数の export の字面の検査を足した。`src/lib/staffReapprove.test.mjs` は新しい作り（サーバーが作る・画面は預からない）に書き直した。

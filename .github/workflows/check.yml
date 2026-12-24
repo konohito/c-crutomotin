@@ -53,3 +53,16 @@ jobs:
       - name: バックエンドの単体テスト
         working-directory: functions
         run: npm test
+
+      # ★2026-12-24 発注者確定「新しい検査を GitHub の自動チェックに入れる」。
+      #   初めのパスワードのままの職員を、決まり（firestore.rules・storage.rules）がエミュレータで本当に止めるか。
+      #   印付けスクリプトもエミュレータで流す。java と firebase CLI が要る。
+      #   CI（CI=true）では起動できないと落ちる（「検査できなかった」で通さない）。
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: エミュレータ用の firebase CLI
+        run: npm install -g firebase-tools@15
+      - name: 初めのパスワードのままの職員を決まりでも止める（エミュレータ）
+        run: node scripts/check-rules-firstpw.mjs

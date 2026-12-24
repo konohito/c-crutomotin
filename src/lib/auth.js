@@ -93,3 +93,24 @@ export async function currentIdToken() {
   if (!user) return null
   return await user.getIdToken()
 }
+
+/* ★2026-12-24 初めのパスワードから変える（src/screens/FirstPassword.jsx）。
+   いまのパスワードで入り直してから（サーバーが5分以内のログインを求める）、サーバーに変えてもらう。
+   変えたあとは新しいパスワードでログインし直す（サーバーがパスワードを変えると、いまのログインは続かなくなるため）。 */
+export async function changeFirstPassword(currentPassword, newPassword, callServer) {
+  const { m, auth } = await getAuth()
+  const user = auth.currentUser
+  if (!user || !user.email) throw new Error('ログイン状態を確認できませんでした。')
+  const email = user.email
+  try {
+    await m.reauthenticateWithCredential(user, m.EmailAuthProvider.credential(email, currentPassword))
+  } catch (e) {
+    throw new Error(MSG[e && e.code] || 'いまのパスワードが違います。')
+  }
+  await callServer(newPassword)
+  try {
+    await m.signInWithEmailAndPassword(auth, email, newPassword)
+  } catch (e) {
+    throw new Error('パスワードは変わりました。新しいパスワードでログインし直してください。')
+  }
+}
