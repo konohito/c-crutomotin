@@ -6,9 +6,20 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // 承認済み職員か（管理者が staff/{uid} を作成。self-signup では staff 文書が無く読めない）
+    /* ★2026-12-24 初めのパスワードのままの職員（staff/{uid}.mustChangePassword が true）は、変えるまで職員として扱わない。
+         以前みんなに配っていたパスワードが漏れているので、画面を通らずに SDK を直接使われても止める。
+         印を外せるのは Functions の changeFirstPassword だけ。下の match は1文字も変えていない（全部 isStaff() を通る）。
+       ★exists と get は同じ文書なので、読み取りは増えない。
+       ★手帳の利用者本人（isPortalOwner）には関係しない（staff 文書が無い）。
+       ★3か所（ここ・storage.rules・functions/index.js の requireStaff）を同時に直す。
+       設計: docs/data-design.md「職員の初回パスワード変更」 */
+    function staffPath() {
+      return /databases/$(database)/documents/staff/$(request.auth.uid);
+    }
     function isStaff() {
       return request.auth != null
-        && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+        && exists(staffPath())
+        && get(staffPath()).data.get('mustChangePassword', false) != true;
     }
 
     // 電子手帳の利用者本人か（職員が portalUsers/{authUid} を発行した利用者のみ。
@@ -21,9 +32,25 @@ service cloud.firestore {
 
     // 職員許可リスト。承認済み職員はアプリの「職員管理」で一覧・追加・解除できる（全員同権限）。
     // 最初の 1 人だけは CLI(grant-staff.mjs / Admin SDK)で承認する（ルールをすり抜ける）。
+    /* ★2026-12-24 パスワードの再発行の記録（だれが・だれのを・いつ）。書くのはサーバーの reissueStaffPassword だけ。
+         承認済みの職員は読める（全員同じ権限）。直す・消すは誰もできない。 */
+    match /pwReissueLog/{id} {
+      allow read: if isStaff();
+      allow write: if false;
+    }
     match /staff/{uid} {
+      // 本人は印があっても自分の1件を読める（変更の画面に回すため）
       allow read: if isStaff() || (request.auth != null && request.auth.uid == uid);
-      allow create, update, delete: if isStaff();
+      /* ★2026-12-24 作るのはサーバー（Functions の issueStaffAccount・grant-staff.mjs）だけ。
+           画面から作れると、印の無い文書を作れる（消して作り直すと印を外せる）。 */
+      allow create: if false;
+      // 職員が画面から直せるのは氏名だけ。印・発行の記録・email は書けない
+      allow update: if isStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 60;
+      // 解除は従来どおり（消しても、作り直せるのはサーバーだけ）
+      allow delete: if isStaff();
     }
 
     // 読み取りキュー(OCR 結果)。作成はバックエンド(Admin SDK)が行うためルールをすり抜ける。
@@ -67,9 +94,11 @@ service cloud.firestore {
     }
 
     // 利用者台帳。承認職員が閲覧・編集可（氏名・市町村/行政区・介護度・電話 等）。削除は不可。
-    // 電子手帳の利用者本人は自分の文書のみ閲覧可。
+    /* ★2026-12-24 点検 M-5：手帳の利用者本人は、台帳（職員の気づきメモ・備考・電話・介護度を含む）を読めない。
+         本人に見せる項目だけを写した portalProfiles/{userId} を読む（写すのは Functions の syncPortalProfile だけ）。
+         設計: docs/data-design.md §17 */
     match /users/{userId} {
-      allow read: if isStaff() || isPortalOwner(userId);
+      allow read: if isStaff();
       allow create, update: if isStaff();
       /* 削除を許可する（特定不明の方を台帳から外して、データベースをきれいに保つため）。
          画面からの削除は必ず deletedRecords に控えを書いてから行う（src/lib/deletion.js）。
@@ -109,6 +138,12 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['userId', 'year']);
       // 削除を許可する。画面からの削除は deletedRecords に控えを書いてから行う
       allow delete: if isStaff();
+    }
+
+    // ★2026-12-24 点検 M-5 手帳の本人に見せる項目の写し（functions/src/portal-profile.js の PORTAL_FIELDS）。書くのはサーバーだけ
+    match /portalProfiles/{userId} {
+      allow read: if isStaff() || isPortalOwner(userId);
+      allow write: if false;
     }
 
     // 電子手帳の利用者アカウント紐付け（authUid → 参加者ID）。発行・解除は職員のみ。

@@ -1,11 +1,13 @@
+import { useRef, useState } from 'react'
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
-import { createUserDoc } from '../lib/realdata.js'
+import { createUserWithNewId } from '../lib/realdata.js'
 import { wardLabel } from '../lib/db.js'
 import { wardIdCode } from '../lib/helpers.js'
 import { findExisting } from '../lib/merge.js'
 import { CARE_OPTS } from './EditModals.jsx'
 import { Modal, ModalHead, Select } from '../ui/kit.jsx'
+import { failText } from '../lib/errmsg.js'
 
 const distinct = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'))
 
@@ -21,6 +23,11 @@ function Field({ label, hint, children }) {
 export default function RegisterModal() {
   const { state, set, showToast } = useStore()
   const close = () => set({ regOpen: false })
+  /* 二度押しの守り。参加者 ID は保存のたびに新しい番号が決まるので、保存の途中でもう一度押されると
+     同じ方が別々の番号で 2 人登録されてしまう（以前は同じ番号に 2 回書くだけだった）。
+     画面の描き直しを待たずに効くよう、ref で止める。 */
+  const saving = useRef(false)
+  const [busy, setBusy] = useState(false)
 
   // 実データでは市町村マスタが 1 件（嘉島町）に置き換わるため、初期値が見つからなくても先頭にフォールバック
   const mu = D.MUNIS.find(x => x.id === state.regMuni) || D.MUNIS[0]
@@ -43,12 +50,12 @@ export default function RegisterModal() {
     const matched = ward ? (mu.venues || []).find(v => v[1] === ward) : null
     const code = wardIdCode(ward) ?? (matched ? matched[0] : (mu.venues && mu.venues[0] ? mu.venues[0][0] : 900))
     const venueName = ward || (mu.venues && mu.venues[0] ? mu.venues[0][1] : '')
-    const by = parseInt(state.regBirth, 10)
-    const birth = isNaN(by) ? 1950 : by
+    // 生年月日・性別が空なら空のまま登録する（1950 年・女で埋めない）
+    const birth = D.birthYearOf(state.regBirth)
     const u = {
-      id: D.newUserId(code), name: state.regName.trim(), kana: state.regKana.trim(),
-      sex: state.regSex, sexLabel: state.regSex === 'M' ? '男' : '女', birth,
-      birthDate: state.regBirth.trim() || '—', age: D.CUR - birth,
+      id: '', name: state.regName.trim(), kana: state.regKana.trim(),
+      sex: state.regSex, sexLabel: D.sexLabelOf(state.regSex), birth,
+      birthDate: state.regBirth.trim(), age: birth ? D.CUR - birth : null,
       muni: mu.id, muniName: mu.name, region: mu.region,
       venueCode: code, venueName, phone: state.regPhone.trim(),
       careLevel: state.regCare || '',
@@ -57,16 +64,19 @@ export default function RegisterModal() {
     /* 先に台帳（Firestore）へ保存し、成功したときだけ画面の一覧に足す。
        以前は保存の失敗を伝えるトーストを、直後の「登録しました」が上書きしていたため、
        保存できていないのに登録できたように見え、再読み込みで消えていた。 */
+    /* 参加者 ID は保存と同時に決まる（2 台で同時に登録しても同じ番号にならない）。 */
+    if (saving.current) return
+    saving.current = true; setBusy(true)
     try {
-      await createUserDoc(u)
+      await createUserWithNewId(u, code)
     } catch (e) {
-      set({ regError: '保存できませんでした: ' + ((e && e.message) || '') + '　通信を確認してもう一度お試しください' })
+      set({ regError: failText('保存できませんでした', e) })
       showToast('保存できませんでした。登録は完了していません')
       return
-    }
+    } finally { saving.current = false; setBusy(false) }
     D.users.push(u)
     set(s => ({
-      regOpen: false, regName: '', regKana: '', regBirth: '', regPhone: '', regWard: '', regCare: '',
+      regOpen: false, regName: '', regKana: '', regBirth: '', regSex: '', regPhone: '', regWard: '', regCare: '',
       screen: 'ros', rosMuni: 'all', rosRegion: 'all', rosWard: 'all', rosStatus: 'new', rosSort: 'id', rosPage: 0,
       rev: s.rev + 1,
     }))
@@ -84,7 +94,7 @@ export default function RegisterModal() {
 
   return (
     <Modal onClose={close} width="min(520px, 94vw)">
-      <ModalHead title="利用者の新規登録" sub={`参加者 ID は${wardLabel()}に応じて自動で採番されます`} onClose={close} />
+      <ModalHead title="利用者の新規登録" sub={`参加者 ID は${wardLabel()}に応じて自動で決まります`} onClose={close} />
       <div style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div className="form-duo" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
           <Field label="氏名（漢字）">
@@ -100,6 +110,7 @@ export default function RegisterModal() {
           </Field>
           <Field label="性別">
             <div style={{ display: 'flex', gap: 6 }}>
+              <button style={sexBtn(state.regSex !== 'F' && state.regSex !== 'M')} onClick={() => set({ regSex: '' })}>未選択</button>
               <button style={sexBtn(state.regSex === 'F')} onClick={() => set({ regSex: 'F' })}>女</button>
               <button style={sexBtn(state.regSex === 'M')} onClick={() => set({ regSex: 'M' })}>男</button>
             </div>
@@ -109,16 +120,16 @@ export default function RegisterModal() {
           <Field label="市町村">
             <Select value={mu.id} onChange={(e) => set({ regMuni: e.target.value, regWard: '' })} options={D.MUNIS.map(m => ({ v: m.id, l: m.name }))} style={{ height: 40, fontSize: 13.5 }} />
           </Field>
-          <Field label={wardLabel()} hint="(optional)">
+          <Field label={wardLabel()} hint="（任意）">
             <input className="field" list="reg-ward-list" value={state.regWard} onChange={(e) => set({ regWard: e.target.value })} placeholder="例: 上島" />
             <datalist id="reg-ward-list">{wards.map(w => <option key={w} value={w} />)}</datalist>
           </Field>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          <Field label="介護度" hint="(optional)">
+          <Field label="介護度" hint="（任意）">
             <Select value={state.regCare} onChange={(e) => set({ regCare: e.target.value })} options={CARE_OPTS} style={{ height: 40, fontSize: 13.5 }} />
           </Field>
-          <Field label="電話番号" hint="(optional)">
+          <Field label="電話番号" hint="（任意）">
             <input className="field t-num" value={state.regPhone} onChange={(e) => set({ regPhone: e.target.value })} placeholder="例: 096-237-0000" />
           </Field>
         </div>
@@ -138,7 +149,7 @@ export default function RegisterModal() {
         )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 4 }}>
           <button className="btn btn-outline" onClick={close}>キャンセル</button>
-          <button className="btn btn-primary" onClick={save}>登録する</button>
+          <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? '登録中…' : '登録する'}</button>
         </div>
       </div>
     </Modal>

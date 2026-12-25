@@ -122,6 +122,23 @@ export function autoLines(seriesList, years, x0, x1, yTop, yBot) {
   return { lines, ticks }
 }
 
+/* レーダーチャートの多角形。★測っていない軸（点が null）は頂点を打たない。
+   0 点や最低点の位置に描くと「低い」と読まれてしまうため、測った軸だけを結ぶ。
+   pt(i, r) = i 番目の軸で中心から r の位置。画面用・結果票用の両方がここを使う。 */
+export const RADAR_AXES = ['walk', 'balance', 'grip', 'mobility', 'body']
+export function radarFns(pt, RR) {
+  const val = (ax, i) => (ax && typeof ax[RADAR_AXES[i]] === 'number' ? ax[RADAR_AXES[i]] : null)
+  const idx = [0, 1, 2, 3, 4]
+  const at = (ax, i) => pt(i, (RR * Math.max(0.4, val(ax, i))) / 5)
+  return {
+    poly: (ax) => idx.filter(i => val(ax, i) !== null).map(i => at(ax, i)).join(' '),
+    // 測った軸の頂点（測った軸が 1〜2 本だと多角形にならないので、点でも示す）
+    verts: (ax) => idx.filter(i => val(ax, i) !== null).map(i => { const [x, y] = at(ax, i).split(','); return { i, x, y } }),
+    // 測っていない軸の番号
+    missing: (ax) => idx.filter(i => val(ax, i) === null),
+  }
+}
+
 // ---- radar geometry (260 × 232, 中心 130,112, 半径 84) -------------------------
 let _rg = null
 export function radarGeo() {
@@ -136,7 +153,7 @@ export function radarGeo() {
     const lx = cx + (RR + 22) * Math.cos(ang(i)), ly = cy + (RR + 22) * Math.sin(ang(i)) + 4
     return { x2: x2.toFixed(1), y2: y2.toFixed(1), lx: lx.toFixed(1), ly: ly.toFixed(1), label }
   })
-  _rg = { rings, axesGeo, poly: (ax) => [0, 1, 2, 3, 4].map(i => pt(i, (RR * Math.max(0.4, [ax.walk, ax.balance, ax.grip, ax.mobility, ax.body][i])) / 5)).join(' ') }
+  _rg = { rings, axesGeo, ...radarFns(pt, RR) }
   return _rg
 }
 
@@ -173,12 +190,6 @@ export function csvSplit(line) {
   }
   out.push(cur); return out
 }
-export function parseBirthYear(sv) {
-  let m = String(sv).match(/(\d{4})/); if (m) return +m[1]
-  m = String(sv).match(/[SsＳ昭]\D*(\d{1,2})/); if (m) return 1925 + +m[1]
-  m = String(sv).match(/[TtＴ大]\D*(\d{1,2})/); if (m) return 1911 + +m[1]
-  return 1950
-}
 
 // ---- フレイル簡易評価（J-CHS 基準を参考にした体力測定版） -------------------------
 // 測定値から判定できる 5 項目。3 項目以上該当でフレイル相当、1〜2 項目でプレフレイル相当。
@@ -207,7 +218,8 @@ export function frailtyOf(u, y) {
   const bal = Math.max(v.balR ?? -1, v.balL ?? -1)
   const hits = {
     walk: v.walk5 !== null && v.walk5 !== undefined && v.walk5 >= 5.0, // 歩行速度 1.0m/s 未満(5m に 5 秒以上)
-    grip: grip >= 0 && grip < (u.sex === 'M' ? 28 : 18),
+    // 握力の基準は男女で違う。性別が入っていない人は判定しない（女性の基準で決めつけない）
+    grip: (u.sex === 'M' || u.sex === 'F') && grip >= 0 && grip < (u.sex === 'M' ? 28 : 18),
     bal: bal >= 0 && bal < 5,
     tug: v.tug !== null && v.tug !== undefined && v.tug >= 13.5,
     weight: (v.bmi !== null && v.bmi !== undefined && v.bmi < 18.5) ||
@@ -225,12 +237,17 @@ export function commentFor(u, m, prev) {
   const NAMES = { walk: '歩行速度', balance: 'バランス', grip: '筋力（握力）', mobility: '複合動作（TUG）', body: '体格' }
   const ADVICE = { walk: '大股歩きを意識した散歩', balance: '机につかまっての片足立ち練習', grip: 'タオル絞りなどの手指の運動', mobility: '椅子からの立ち座り運動', body: '毎日の体重測定と食事の記録' }
   const tail = (t) => (t.length <= 44 ? t + '次回もお待ちしています。' : t)
+  // 測った軸だけで書く（測っていない軸を「低い」「下がった」と書かない）
+  const has = (ax, k) => !!ax && typeof ax[k] === 'number'
+  const mine = RADAR_AXES.filter(k => has(m.axes, k))
+  if (!mine.length) return '測定おつかれさまでした。次回もお待ちしています。'
   if (!prev) {
-    const best = Object.keys(m.axes).reduce((a, b) => (m.axes[a] >= m.axes[b] ? a : b))
-    const worst = Object.keys(m.axes).reduce((a, b) => (m.axes[a] <= m.axes[b] ? a : b))
+    const best = mine.reduce((a, b) => (m.axes[a] >= m.axes[b] ? a : b))
+    const worst = mine.reduce((a, b) => (m.axes[a] <= m.axes[b] ? a : b))
     return tail('初回の測定おつかれさまでした。' + NAMES[best] + 'は良好です。' + NAMES[worst] + 'には' + ADVICE[worst] + 'がおすすめです。')
   }
-  const dts = Object.keys(m.axes).map(k => ({ k, d: m.axes[k] - prev.axes[k] }))
+  const dts = mine.filter(k => has(prev.axes, k)).map(k => ({ k, d: m.axes[k] - prev.axes[k] }))
+  if (!dts.length) return '測定おつかれさまでした。無理のない範囲で活動量を保ちましょう。'
   const up = dts.slice().sort((a, b) => b.d - a.d)[0]
   const down = dts.slice().sort((a, b) => a.d - b.d)[0]
   let t = up.d > 0 ? NAMES[up.k] + 'が昨年より改善しています。' : '全体として昨年の水準を維持できています。'

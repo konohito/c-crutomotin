@@ -3,7 +3,7 @@ import D from '../data/engine.js'
 import { kclScore } from '../data/kihon.js'
 import { useStore, allMunis } from '../store.jsx'
 import { wardLabel } from '../lib/db.js'
-import { RadioCard, Select, Overline } from '../ui/kit.jsx'
+import { RadioCard, Select, Overline, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 
 /* 介護予防手帳 — 3 分冊の印刷画面。
@@ -75,7 +75,7 @@ function BodyRecordPage({ user }) {
   const rows = items.map(col => [col.label + '（' + col.unit + '）', (y) => val(y, m => D.fmt(m.values[col.id], col.dec))])
     .concat([
       ['BMI', (y) => val(y, m => D.fmt(m.values.bmi, 1))],
-      ['総合スコア（100点満点）', (y) => val(y, m => m.total + ' 点')],
+      ['総合スコア（100点満点）', (y) => val(y, m => (m.total != null ? m.total + ' 点' : '—'))],
       ['基本チェックリスト（25点満点）', (y) => { const sc = user && y ? kclScore(user, y) : null; return sc ? sc.total + ' 点' : '' }],
     ])
   return (
@@ -141,7 +141,7 @@ function RecordPages(user) {
       <Li fs={15}>体調がすぐれない日が続くときは、かかりつけ医や相談窓口（資料集に一覧）に相談を。</Li>
       <H2>私の基本情報・緊急連絡先</H2>
       <WLine label="ふりがな / 氏名" w={130} value={user ? user.kana + '　' + user.name : ''} />
-      <WLine label="参加者ID / 生年月日" w={150} value={user ? user.id + '　　' + user.birthDate + '（' + user.age + ' 歳）' : ''} />
+      <WLine label="参加者ID / 生年月日" w={150} value={user ? user.id + '　　' + (user.birthDate || '') + (user.age != null ? '（' + user.age + ' 歳）' : '') : ''} />
       <WLine label="住所" w={130} value={user ? user.muniName + '　' + (user.venueName || '') : ''} />
       <WLine label="電話番号" w={130} value={user ? user.phone : ''} />
       <WLine label="かかりつけ医" w={130} />
@@ -411,12 +411,11 @@ export default function Techo() {
         )}
         <div>
           <Overline style={{ marginBottom: 8 }}>この手帳について</Overline>
-          <div style={{ fontSize: 12, color: 'var(--fg-2)', lineHeight: 1.7 }}>
-            介護予防手帳は 3 分冊構成です。<br />
+          <Help style={{ color: 'var(--fg-2)' }} label="介護予防手帳は 3 分冊です">
             <b>記録手帳</b>は毎日使う持参用、<b>資料集</b>は知識と書類の保管用、
             <b>サポーターマニュアル</b>はサポーターだけが持つ手引きです。<br />
             バインダーで 1 冊にまとめても、必要な分冊だけ持ち運んでも使えます。
-          </div>
+          </Help>
         </div>
         <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>

@@ -9,6 +9,8 @@ import { eraOf } from '../lib/helpers.js'
 import { useAuth } from '../ui/AuthGate.jsx'
 import { Card, Select } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
+import { failText } from '../lib/errmsg.js'
+import { withHold } from '../lib/idle.js'
 
 const GRID = '76px 1.5fr 96px 1.3fr 128px 110px 30px'
 const PER = 12
@@ -155,7 +157,7 @@ export default function Roster() {
                     <span style={{ height: 18, padding: '0 7px', borderRadius: 999, background: 'var(--info-50)', color: 'var(--info-700)', fontSize: 10.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>新規</span>
                   )}
                 </div>
-                <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}><span className="t-num">{u.age}</span> 歳 · {u.sexLabel}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}><span className="t-num">{u.age != null ? u.age : '—'}</span> 歳 · {u.sexLabel || '性別 未選択'}</div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 12.5 }}>{u.muniName}</div>
                   <div style={{ fontSize: 11, color: 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.venueName}</div>
@@ -213,9 +215,9 @@ export function BulkDeletePanel() {
   const preview = async () => {
     setPlans(null)
     try { setPlans(await Promise.all(picked.map(id => planUserDeletion(id)))) }
-    catch (e) { showToast('確認に失敗しました: ' + (e.message || '')) }
+    catch (e) { showToast(failText('確認に失敗しました', e)) }
   }
-  const run = async () => {
+  const run = withHold('saving', async () => {
     setBusy(true); setResult(null)
     try {
       const r = await deleteUsersBulk(picked, { by: (user && user.uid) || null, byName, reason: reason.trim() || null })
@@ -223,9 +225,9 @@ export function BulkDeletePanel() {
       setPicked([]); setPlans(null); setTyped('')
       showToast(r.failed.length ? `${r.done.length} 名を削除（${r.failed.length} 名は失敗）` : `${r.done.length} 名を削除しました`)
       set(s => ({ rev: s.rev + 1 }))
-    } catch (e) { showToast('削除に失敗しました: ' + (e.message || '')) }
+    } catch (e) { showToast(failText('削除に失敗しました', e)) }
     setBusy(false)
-  }
+  })
 
   const totalMeas = plans ? plans.reduce((a, p) => a + p.measurements.length, 0) : 0
   const pastYears = plans ? [...new Set(plans.flatMap(p => p.pastYears))].sort() : []

@@ -4,8 +4,9 @@ import { useStore } from '../store.jsx'
 import { dbEnabled, wardLabel } from '../lib/db.js'
 import { duplicatePairs, mergePlan, mergeUsers, undoMerge, loadMergeLog, measCount, wardSummary, wardIssues, applyWardChange, undoWardChange, setMeasurementProgram, undoMeasurementProgram } from '../lib/merge.js'
 import { useAuth } from '../ui/AuthGate.jsx'
-import { Card, Overline, ConfirmModal } from '../ui/kit.jsx'
+import { Card, Overline, ConfirmModal, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
+import { failText } from '../lib/errmsg.js'
 
 /* 重複の統合 — 同じ方が複数の利用者として登録されているケースをまとめる画面。
 
@@ -56,10 +57,10 @@ function PairCard({ pair, by, onDone, onOpenDetail }) {
     setBusy(true)
     try {
       const log = await mergeUsers({ keepId, loseId, by })
-      showToast(`${log.keepName} さん（ID ${log.keepId}）に統合しました。測定 ${log.movedCount} 件を付け替え、ID ${log.loseId} をアーカイブしました`)
+      showToast(`${log.keepName} さん（ID ${log.keepId}）に統合しました。測定 ${log.movedCount} 件を付け替え、ID ${log.loseId} は台帳に出ないようにしました（記録は消さずに残してあります）`)
       setConfirm(false)
       onDone()
-    } catch (e) { showToast('統合に失敗しました: ' + (e.message || '')) }
+    } catch (e) { showToast(failText('統合に失敗しました', e)) }
     setBusy(false)
   }
 
@@ -72,7 +73,7 @@ function PairCard({ pair, by, onDone, onOpenDetail }) {
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         <Person u={plan.keep} tag="残す" tagFg="var(--brand-700)" tagBg="var(--brand-50)" />
-        <Person u={plan.lose} tag="アーカイブ" tagFg="var(--fg-3)" tagBg="var(--slate-100)" />
+        <Person u={plan.lose} tag="まとめられる側" tagFg="var(--fg-3)" tagBg="var(--slate-100)" />
       </div>
 
       {open && (
@@ -91,7 +92,7 @@ function PairCard({ pair, by, onDone, onOpenDetail }) {
             <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr 1fr', fontSize: 12.5, border: '1px solid var(--border-subtle)', borderRadius: 8, overflow: 'hidden' }}>
               <div style={{ padding: '6px 10px', background: 'var(--bg-subtle)', fontWeight: 700 }}>項目</div>
               <div style={{ padding: '6px 10px', background: 'var(--bg-subtle)', fontWeight: 700 }}>残す側 {plan.keep.id}</div>
-              <div style={{ padding: '6px 10px', background: 'var(--bg-subtle)', fontWeight: 700 }}>アーカイブ {plan.lose.id}</div>
+              <div style={{ padding: '6px 10px', background: 'var(--bg-subtle)', fontWeight: 700 }}>まとめられる側 {plan.lose.id}</div>
               {plan.diff.map(r => (
                 <div key={r.key} style={{ display: 'contents' }}>
                   <div style={{ padding: '6px 10px', borderTop: '1px solid var(--border-subtle)' }}>{r.label}</div>
@@ -105,7 +106,7 @@ function PairCard({ pair, by, onDone, onOpenDetail }) {
           )}
           {Object.keys(plan.fill).length > 0 && (
             <div style={{ fontSize: 12, color: 'var(--brand-700)', marginTop: 6 }}>
-              残す側が空欄の項目（{Object.keys(plan.fill).join('・')}）はアーカイブ側から補完します。既に入っている値は上書きしません
+              残す側が空欄の項目（{Object.keys(plan.fill).join('・')}）はまとめられる側から補います。既に入っている値は上書きしません
             </div>
           )}
 
@@ -147,9 +148,9 @@ function PairCard({ pair, by, onDone, onOpenDetail }) {
           <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
             <button className="btn btn-primary" disabled={!dbEnabled()} onClick={() => setConfirm(true)}>この 2 件を統合する</button>
             <button className="btn" onClick={() => onOpenDetail(plan.keep.id)}>残す側の個人ページを見る</button>
-            <button className="btn" onClick={() => onOpenDetail(plan.lose.id)}>アーカイブ側の個人ページを見る</button>
+            <button className="btn" onClick={() => onOpenDetail(plan.lose.id)}>まとめられる側の個人ページを見る</button>
           </div>
-          {!dbEnabled() && <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 6 }}>公開デモでは統合できません（実データ環境でのみ実行できます）</div>}
+          {!dbEnabled() && <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 6 }}>見本では統合できません</div>}
         </div>
       )}
 
@@ -159,10 +160,10 @@ function PairCard({ pair, by, onDone, onOpenDetail }) {
           confirmLabel="統合する" busy={busy}
           body={(
             <>
-              {plan.lose.name} さん（ID {plan.lose.id}）の測定 <b>{plan.loseMeas} 件</b>を {plan.keep.name} さん（ID {plan.keep.id}）へ付け替え、ID {plan.lose.id} を台帳からアーカイブします。
+              {plan.lose.name} さん（ID {plan.lose.id}）の測定 <b>{plan.loseMeas} 件</b>を {plan.keep.name} さん（ID {plan.keep.id}）へ付け替え、ID {plan.lose.id} は台帳に出ないようにします。
               <ul style={{ margin: '10px 0 0', paddingLeft: 18 }}>
                 <li>測定は削除しません（付け替えるだけ）</li>
-                <li>ID {plan.lose.id} も削除しません（アーカイブ）</li>
+                <li>ID {plan.lose.id} も削除しません（台帳に出なくなるだけです）</li>
                 <li>{wardLabel()}「{plan.lose.muniName} {plan.lose.venueName || '—'}」は履歴として残ります</li>
                 <li>「統合の記録」からいつでも元に戻せます</li>
               </ul>
@@ -218,16 +219,18 @@ function WardTools({ by, onDone }) {
       showToast(`${log.changedCount} 名の地区を「${sel.toWard}」にまとめました`)
       setSel(null)
       onDone()
-    } catch (e) { showToast('地区の整理に失敗しました: ' + (e.message || '')) }
+    } catch (e) { showToast(failText('地区の整理に失敗しました', e)) }
     setBusy(false)
   }
 
   return (
     <>
       <Overline style={{ margin: '16px 0 -4px' }}>{wardLabel()}の整理</Overline>
-      <Card pad style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8 }}>
-        同じ地区が 2 つの名前で並んでいると（例: 名前が変わった団体）、台帳も提出用データも 2 つに割れてしまいます。
-        ここでまとめると、地区名が 1 つに揃い、<b>旧い地区名は履歴として残ります</b>。利用者も測定も削除しません。
+      <Card pad>
+        <Help style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8 }} label={<>まとめても<b>利用者も測定も削除しません</b>（旧い地区名は履歴として残ります）</>}>
+          同じ地区が 2 つの名前で並んでいると（例: 名前が変わった団体）、台帳も提出用データも 2 つに割れてしまいます。
+          ここでまとめると、地区名が 1 つに揃います。
+        </Help>
       </Card>
 
       {issues.length === 0 && (
@@ -316,10 +319,13 @@ export default function Merge() {
   const by = (profile && profile.name) || (user && (user.email || user.uid)) || '職員'
   const [log, setLog] = useState([])
   const [undoing, setUndoing] = useState('')
+  // 統合の記録を読めなかったとき（「記録なし」と見分ける。読めないと元に戻す操作が出せない）
+  const [logErr, setLogErr] = useState(false)
   const pairs = useMemo(() => duplicatePairs(D.users), [state.rev])
 
   const reload = () => {
-    loadMergeLog().then(setLog).catch(() => setLog([]))
+    loadMergeLog().then((l) => { setLog(l); setLogErr(false) })
+      .catch((e) => { console.error('loadMergeLog failed:', e && e.code); setLogErr(true) })
   }
   useEffect(() => { if (dbEnabled()) reload() }, [])
 
@@ -341,7 +347,7 @@ export default function Merge() {
       showToast('元に戻しました。画面を再読み込みすると台帳に反映されます')
       set(s => ({ rev: s.rev + 1 }))
       reload()
-    } catch (e) { showToast('元に戻せませんでした: ' + (e.message || '')) }
+    } catch (e) { showToast(failText('元に戻せませんでした', e)) }
     setUndoing('')
   }
 
@@ -363,11 +369,13 @@ export default function Merge() {
         <div style={{ fontSize: 13, color: 'var(--fg-2)' }}>候補 <b className="t-num" style={{ fontSize: 18 }}>{pairs.length}</b> 件</div>
       </Card>
 
-      <Card pad style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8 }}>
-        参加者 ID は{wardLabel()}ごとに採番されるため、同じ方でも{wardLabel()}が違うと別の ID になります。
-        測定は利用者 ID に紐づくので、利用者が 2 件に分かれていると<b>測定履歴も 2 本に分断され、推移が正しく見えません</b>。
-        ここで統合すると履歴が 1 本につながります。<br />
-        統合しても<b>何も削除しません</b>。測定は付け替えるだけ、アーカイブ側の利用者も残ります。下の「統合の記録」からいつでも元に戻せます。
+      <Card pad>
+        <Help style={{ fontSize: 12.5, color: 'var(--fg-2)' }} label={<>統合しても<b>何も削除しません</b>。「統合の記録」からいつでも元に戻せます。</>}>
+          参加者 ID は{wardLabel()}ごとに決まるため、同じ方でも{wardLabel()}が違うと別の ID になります。
+          測定は利用者 ID に結びつくので、利用者が 2 件に分かれていると<b>測定の履歴も 2 本に分かれ、推移が正しく見えません</b>。
+          ここで統合すると履歴が 1 本につながります。<br />
+          測定は付け替えるだけで、統合された側の利用者も台帳の裏に残ります。
+        </Help>
       </Card>
 
       {pairs.length === 0 && (
@@ -388,8 +396,14 @@ export default function Merge() {
         <>
           <Overline style={{ margin: '16px 0 -4px' }}>統合の記録</Overline>
           <Card pad>
+            {logErr && (
+              <div role="alert" style={{ fontSize: 12.5, color: 'var(--danger-700)', background: 'var(--danger-50)', borderRadius: 8, padding: '8px 12px', marginBottom: 8 }}>
+                統合の記録を読み込めませんでした（記録が無いのではありません）。
+                <button className="btn btn-sm" style={{ marginLeft: 8 }} onClick={reload}>やり直す</button>
+              </div>
+            )}
             {log.length === 0 ? (
-              <div style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>統合の記録はまだありません</div>
+              !logErr && <div style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>統合の記録はまだありません</div>
             ) : log.map(l => (
               <div key={l.mergeId} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '8px 0', borderBottom: '1px solid var(--border-subtle)' }}>
                 <div style={{ flex: 1, minWidth: 240, fontSize: 12.5, lineHeight: 1.7 }}>

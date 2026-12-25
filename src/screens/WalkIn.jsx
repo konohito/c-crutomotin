@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { dbEnabled, wardLabel, watchWalkins, updateWalkin, deleteWalkin, clearWalkInFlag, commitRecognition, commitKclRecognition, deleteSheetImage, sheetImageUrl } from '../lib/db.js'
-import { createUserDoc, saveMeasurement, measKey } from '../lib/realdata.js'
+import { createUserWithNewId, saveUserFields, saveMeasurement, measKey } from '../lib/realdata.js'
 import { wardIdCode, muniOfWard, batchDate } from '../lib/helpers.js'
 import { findExisting } from '../lib/merge.js'
-import { Card, Select } from '../ui/kit.jsx'
+import { Card, Select, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { KclAnswerChips, kclSideList, ansKind, ANS_STYLE } from '../ui/kclanswers.jsx'
 import { checkValues } from '../lib/validate.js'
+import { errText, failText } from '../lib/errmsg.js'
+import { withHold } from '../lib/idle.js'
 
 /* 当日受付 取り込み — 台帳に登録の無い当日参加者の受付キュー。
    当日受付用の記録用紙・問診票(様式 R7-02W / R7-03W)をスキャンすると、通常の取り込みではなくここに届く。
@@ -53,9 +55,14 @@ export default function WalkIn() {
   const { state, set, showToast } = useStore()
   const [entries, setEntries] = useState(dbEnabled() ? [] : DEMO_ENTRIES)
   const [busy, setBusy] = useState('')
+  /* 仮登録の途中で失敗したとき、その読み取りのために作った利用者を覚えておく（読み取り ID → 利用者）。
+     覚えていないと、やり直すたびに別の番号でもう 1 人できる（利用者だけ残って測定が無い人が増える）。 */
+  const made = useRef({})
+  // 一覧を読めなかったとき（0 件と見分けるため）
+  const [loadErr, setLoadErr] = useState('')
   // 仮登録フォーム(開いているエントリ 1 件分)
   const [openId, setOpenId] = useState('')
-  const [f, setF] = useState({ name: '', kana: '', sex: 'F', birth: '', ward: '' })
+  const [f, setF] = useState({ name: '', kana: '', sex: '', birth: '', ward: '' })
   // 原本画像(エントリIDごとにキャッシュ)と拡大表示・台帳検索
   const [imgs, setImgs] = useState({})
   const [zoomImg, setZoomImg] = useState('')
@@ -71,7 +78,8 @@ export default function WalkIn() {
   useEffect(() => {
     if (!dbEnabled()) return
     let unsub = () => {}
-    watchWalkins(setEntries).then(fn => { unsub = fn }).catch(() => {})
+    const fail = (e) => { console.error('watchWalkins failed:', e && e.code); setLoadErr(errText(e)) }
+    watchWalkins((list) => { setEntries(list); setLoadErr('') }, fail).then(fn => { unsub = fn }).catch(fail)
     return () => unsub()
   }, [])
 
@@ -80,7 +88,7 @@ export default function WalkIn() {
   const openForm = (e) => {
     setOpenId(e.id)
     setLinkQ('')
-    setF({ name: e.ocrName || '', kana: e.ocrKana || '', sex: 'F', birth: '', ward: wards[0] || '' })
+    setF({ name: e.ocrName || '', kana: e.ocrKana || '', sex: '', birth: '', ward: wards[0] || '' })
     // 読み取り結果を編集用にコピー(二重塗り・読取不可は未回答で初期化し、職員が確定する)
     const v0 = {}
     D.SHEET_COLS.forEach(cid => { const v = e.fields && e.fields[cid] ? e.fields[cid].value : null; v0[cid] = v == null ? '' : String(v) })
@@ -144,7 +152,7 @@ export default function WalkIn() {
   const valHasError = valIssues.some(x => x.level === 'error')
 
   // 既存の利用者にこの用紙を紐づけて取り込む(新規の利用者は作らない)
-  const commitToUser = async (e, u) => {
+  const commitToUser = withHold('saving', async (e, u) => {
     if (!u || busy) return
     if (!e.kcl && valHasError && !force) { showToast('あり得ない値が残っています。値を直すか、確認のうえチェックを入れてください'); return }
     setBusy(e.id)
@@ -177,19 +185,21 @@ export default function WalkIn() {
       setOpenId('')
       set(s2 => ({ rev: s2.rev + 1 }))
       showToast(`${u.name} さん（ID ${u.id}）として${e.kcl ? '問診回答' : '測定値'}を取り込みました`)
-    } catch (err) { showToast('取り込みに失敗しました: ' + (err.message || '')) }
+    } catch (err) { showToast(failText('取り込みに失敗しました', err)) }
     setBusy('')
-  }
+  })
 
   // 仮登録して取り込み: 利用者作成(walkIn) + 測定値の本登録
-  const commitEntry = async (e) => {
+  const commitEntry = withHold('saving', async (e) => {
     if (!f.name.trim()) { showToast('氏名を入力してください'); return }
     if (!e.kcl && valHasError && !force) { showToast('あり得ない値が残っています。値を直すか、確認のうえチェックを入れてください'); return }
     const ward = (f.ward || '').trim()
     /* 二重登録の防止。以前は「同じ日に仮登録した人」としか照合しておらず、
        台帳に既にいる方や、別の地区で登録済みの方を見落として別人として登録されていた。
        ここでは地区・市町村をまたいで台帳全体を照合する。 */
-    const hits = findExisting({ name: f.name, kana: f.kana, birthDate: f.birth, sex: f.sex })
+    /* やり直しのとき、前回の途中で作ったこの方自身は「すでに居る方」に数えない */
+    const mine = made.current[e.id]
+    const hits = findExisting({ name: f.name, kana: f.kana, birthDate: f.birth, sex: f.sex }).filter(h => !(mine && h.user.id === mine.id))
     if (hits.length) {
       const h = hits[0]
       const where = `${h.user.muniName} ${h.user.venueName || '—'}`
@@ -200,23 +210,40 @@ export default function WalkIn() {
       if (!window.confirm(msg)) return
     }
     setBusy(e.id)
+    /* どこまでできたか（失敗の知らせに使う）。id = 登録できた利用者、saved = 測定値・問診回答まで保存できた */
+    let step = { id: '', saved: false }
     try {
       const code = wardIdCode(ward) ?? (mu.venues && mu.venues[0] ? mu.venues[0][0] : 900)
       // 市町村は選んだ行政区から引く。以前はマスタ先頭（利用者数の一番多い市町村）に固定されており、
       // 熊本市の行政区を選んでも市町村だけ嘉島町になる、という食い違いが起きていた
       const owner = muniOfWard(ward) || mu
-      const by = parseInt(f.birth, 10)
-      const birth = isNaN(by) ? 1950 : by
-      const u = {
-        id: D.newUserId(code), name: f.name.trim(), kana: f.kana.trim(),
-        sex: f.sex, sexLabel: f.sex === 'M' ? '男' : '女', birth,
-        birthDate: f.birth.trim() || '—', age: D.CUR - birth,
-        muni: owner.id, muniName: owner.name, region: owner.region,
-        venueCode: code, venueName: ward, phone: '', careLevel: '',
-        joined: D.CUR, isNew: true, walkIn: true, theta: 0, meas: {}, inbody: {}, kcl: {},
+      // 生年月日・性別が空なら空のまま登録する（1950 年・女で埋めない）
+      const birth = D.birthYearOf(f.birth)
+      let u = made.current[e.id] || null
+      if (u) {
+        /* 前回の途中まで（利用者の登録まで）はできている。同じ方を使い、入力を直していればそれだけ保存する */
+        const patch = {}
+        if (f.name.trim() !== u.name) patch.name = f.name.trim()
+        if (f.kana.trim() !== u.kana) patch.kana = f.kana.trim()
+        if (f.sex !== u.sex) patch.sex = f.sex
+        if (f.birth.trim() !== (u.birthDate || '')) patch.birthDate = f.birth.trim()
+        if (Object.keys(patch).length) await saveUserFields(u.id, patch)
+      } else {
+        u = {
+          id: '', name: f.name.trim(), kana: f.kana.trim(),
+          sex: f.sex, sexLabel: D.sexLabelOf(f.sex), birth,
+          birthDate: f.birth.trim(), age: birth ? D.CUR - birth : null,
+          muni: owner.id, muniName: owner.name, region: owner.region,
+          venueCode: code, venueName: ward, phone: '', careLevel: '',
+          joined: D.CUR, isNew: true, walkIn: true, theta: 0, meas: {}, inbody: {}, kcl: {},
+        }
+        /* 参加者 ID は保存と同時に決まる（2 台で同時に仮登録しても同じ番号にならない）。
+           名簿に足すのは保存できてから（先に足すと、保存に失敗した方が画面にだけ残る）。 */
+        await createUserWithNewId(u, code)
+        D.users.push(u)
+        made.current[e.id] = u
       }
-      D.users.push(u)
-      await createUserDoc(u)
+      step = { id: u.id, saved: false }
       // 問診票(R7-03W)の読み取りは回答を保存して終了(測定値は記録用紙側で登録)
       if (e.kcl) {
         // 仮登録した方の問診票も測定日（撮影日）を渡す（上と同じ理由）
@@ -226,7 +253,9 @@ export default function WalkIn() {
         const clean = {}
         Object.entries(ans).forEach(([k, v]) => { if (v === 'yes' || v === 'no') clean[k] = v })
         u.kcl[kYear] = { raw: clean, date: kDate }
+        step.saved = true
         await updateWalkin(e.id, { walkinStatus: 'committed', userId: u.id, userName: u.name })
+        delete made.current[e.id]
         deleteSheetImage(e.storagePath).catch(() => {})
         if (!dbEnabled()) setEntries(prev => prev.map(x => x.id === e.id ? { ...x, walkinStatus: 'committed', userId: u.id, userName: u.name } : x))
         setOpenId('')
@@ -245,30 +274,41 @@ export default function WalkIn() {
       const nums = {}
       D.SHEET_COLS.forEach(cid => { nums[cid] = finalValues[cid] == null ? null : Math.round(parseFloat(finalValues[cid]) * 10) / 10 })
       await saveMeasurement(u.id, mYear, nums, mDate, measKey(u.id, mDate, mYear), { force })
+      step.saved = true
       await updateWalkin(e.id, { walkinStatus: 'committed', userId: u.id, userName: u.name })
+      delete made.current[e.id]
       deleteSheetImage(e.storagePath).catch(() => {})
       if (!dbEnabled()) setEntries(prev => prev.map(x => x.id === e.id ? { ...x, walkinStatus: 'committed', userId: u.id, userName: u.name } : x))
       setOpenId('')
       set(s => ({ rev: s.rev + 1 }))
       showToast(`仮登録して測定値を取り込みました（ID ${u.id}）。結果用紙が出力できます`)
-    } catch (err) { showToast('仮登録に失敗しました: ' + (err.message || '')) }
+    } catch (err) {
+      /* 何ができて何ができなかったかを出す（全部失敗したように見せない）。
+         やり直しは同じ ID の続きから（made が覚えている）。 */
+      const what = e.kcl ? '問診回答' : '測定値'
+      if (step.saved) showToast(failText(`ID ${step.id} の利用者と${what}は保存できました。この一覧の更新だけできていません。もう一度押してください`, err))
+      else if (step.id) showToast(failText(`ID ${step.id} で利用者は登録できましたが、${what}を保存できませんでした。もう一度押すと同じ ID のまま続きから保存します`, err))
+      else showToast(failText('仮登録に失敗しました', err))
+      if (step.id) set(s2 => ({ rev: s2.rev + 1 }))
+    }
     setBusy('')
-  }
+  })
 
   // 正式登録: walkIn フラグを外して利用者台帳へ
-  const registerEntry = async (e) => {
+  const registerEntry = withHold('saving', async (e) => {
     setBusy(e.id)
     try {
-      const u = D.users.find(x => x.id === e.userId)
-      if (u) u.walkIn = false
+      // 保存できてから画面の名簿を直す（先に直すと、失敗しても登録済みに見える）
       await clearWalkInFlag(e.userId)
       await updateWalkin(e.id, { walkinStatus: 'registered' })
+      const u = D.users.find(x => x.id === e.userId)
+      if (u) u.walkIn = false
       if (!dbEnabled()) setEntries(prev => prev.map(x => x.id === e.id ? { ...x, walkinStatus: 'registered' } : x))
       set(s => ({ rev: s.rev + 1 }))
       showToast('利用者台帳に登録しました')
-    } catch (err) { showToast('登録に失敗しました: ' + (err.message || '')) }
+    } catch (err) { showToast(failText('登録に失敗しました', err)) }
     setBusy('')
-  }
+  })
 
   const resultSheet = (e) => set({ screen: 'pdf', pdfMode: 'single', pdfUser: e.userId })
 
@@ -277,7 +317,7 @@ export default function WalkIn() {
   const deleteEntry = async (e) => {
     const warn = e.walkinStatus === 'pending'
       ? 'この読み取りを削除しますか？\n（スキャン画像も削除され、元に戻せません）'
-      : 'このエントリを一覧から削除しますか？\n（仮登録した利用者と測定データは残ります）'
+      : 'この読み取りを一覧から削除しますか？\n（仮登録した利用者と測定データは残ります）'
     if (!window.confirm(warn)) return
     setBusy(e.id)
     try {
@@ -285,8 +325,8 @@ export default function WalkIn() {
       deleteSheetImage(e.storagePath).catch(() => {})
       if (!dbEnabled()) setEntries(prev => prev.filter(x => x.id !== e.id))
       if (openId === e.id) setOpenId('')
-      showToast('エントリを削除しました')
-    } catch (err) { showToast('削除に失敗しました: ' + (err.message || '')) }
+      showToast('一覧から削除しました')
+    } catch (err) { showToast(failText('削除に失敗しました', err)) }
     setBusy('')
   }
 
@@ -301,20 +341,28 @@ export default function WalkIn() {
         </div>
         <div style={{ flex: 1, minWidth: 220 }}>
           <div style={{ fontSize: 15, fontWeight: 600 }}>当日受付 取り込み</div>
-          <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 2 }}>
-            当日受付用の記録用紙・問診票（様式 R7-02W / R7-03W）のスキャン結果がここに届きます。仮登録 → 結果用紙出力 → 正式登録の順に進めます
-          </div>
+          <Help style={{ fontSize: 12.5, marginTop: 2 }} label="仮登録 → 結果用紙出力 → 正式登録の順に進めます">
+            当日受付用の記録用紙・問診票（様式 R7-02W / R7-03W）を送信すると、読み取った結果がここに届きます。
+          </Help>
         </div>
         <div style={{ fontSize: 13, color: 'var(--fg-2)' }}>受付待ち <b className="t-num" style={{ fontSize: 18 }}>{nPending}</b> 件</div>
       </Card>
 
       {!dbEnabled() && (
         <Card pad style={{ fontSize: 12.5, color: 'var(--fg-3)', lineHeight: 1.7 }}>
-          デモ環境のためサンプル 1 件を表示しています。本番では、様式 R7-02W / R7-03W をアップロードすると自動でここに振り分けられます。
+          見本を 1 件表示しています。実際には、様式 R7-02W / R7-03W を送信すると自動でここに届きます。
         </Card>
       )}
 
-      {list.length === 0 && (
+      {loadErr && (
+        <div role="alert" style={{ background: 'var(--danger-50)', border: '1px solid var(--danger-500)', borderRadius: 12, padding: 20, lineHeight: 1.8 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--danger-700)' }}>当日受付の一覧を読み込めませんでした</div>
+          <div style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>読み取りが 0 件なのではなく、<b>一覧を取得できていません</b>。{loadErr}</div>
+          <button className="btn btn-outline btn-sm" style={{ marginTop: 8 }} onClick={() => window.location.reload()}>読み込み直す</button>
+        </div>
+      )}
+
+      {!loadErr && list.length === 0 && (
         <Card pad style={{ textAlign: 'center', color: 'var(--fg-3)', fontSize: 13, padding: 40 }}>
           当日受付の読み取りはまだありません。用紙作成の「当日受付用 記録用紙」（R7-02W / R7-03W）を印刷し、記入後にアップロードしてください。
         </Card>
@@ -353,7 +401,7 @@ export default function WalkIn() {
               )}
               <span style={{ flex: 1 }} />
               <button className="btn btn-ghost" disabled={busy === e.id} onClick={() => deleteEntry(e)}
-                style={{ color: 'var(--danger-700, #b91c1c)' }} title="このエントリを削除">
+                style={{ color: 'var(--danger-700, #b91c1c)' }} title="この読み取りを削除">
                 削除
               </button>
             </div>
@@ -385,7 +433,7 @@ export default function WalkIn() {
                 <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 700 }}>読み取り内容の確認・修正</div>
                   <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
-                    原本画像と見比べて、読み取りが違うところをここで直してください。修正後の内容で登録されます（紐づけ・新規のどちらでも）
+                    用紙の画像と見比べて、違うところを直してください（直した内容で登録されます）
                   </div>
                   {e.kcl ? (
                     <div style={{ display: 'flex', flexDirection: 'column', marginTop: 8 }}>
@@ -462,7 +510,7 @@ export default function WalkIn() {
                     <div style={{ background: 'var(--brand-50)', border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
                       <div style={{ fontSize: 12.5, fontWeight: 700 }}>同じ人の別の用紙ではありませんか？</div>
                       <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
-                        1 人の用紙は最大 3 枚（記録用紙・問診票おもて/うら）届きます。下のボタンで紐づければ氏名を打ち直す必要がなく、別人としての二重登録を防げます
+                        1 人の用紙は最大 3 枚届きます。同じ方なら下のボタンで結びつけてください（二重登録を防げます）
                       </div>
                       {cands.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
@@ -518,7 +566,7 @@ export default function WalkIn() {
                 </div>
                 <div>
                   <div className="form-label">性別</div>
-                  <Select value={f.sex} onChange={(ev) => setF({ ...f, sex: ev.target.value })} options={[{ v: 'F', l: '女' }, { v: 'M', l: '男' }]} style={{ width: '100%' }} />
+                  <Select value={f.sex} onChange={(ev) => setF({ ...f, sex: ev.target.value })} options={[{ v: '', l: '未選択' }, { v: 'F', l: '女' }, { v: 'M', l: '男' }]} style={{ width: '100%' }} />
                 </div>
                 <div>
                   <div className="form-label">生年（西暦・任意）</div>

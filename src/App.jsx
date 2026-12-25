@@ -86,7 +86,8 @@ function useOcrPending() {
     if (!dbEnabled()) return
     let unsub = () => {}
     // 件数が取れなかったとき(null)はバッジを 0 にせず、前の値のままにする
-    watchPendingCount((v) => { if (v != null) setN(v) }).then(fn => { unsub = fn }).catch(() => {})
+    watchPendingCount((v) => { if (v != null) setN(v) }).then(fn => { unsub = fn })
+      .catch((e) => console.warn('watchPendingCount failed:', e && e.code))
     return () => unsub()
   }, [])
   return n
@@ -114,7 +115,7 @@ function Sidebar() {
     <aside className={`sidebar noprint${state.navOpen ? ' open' : ''}`}>
       <div className="sidebar-brand">
         <img src={horizontalOrange} alt="Cruto" style={{ height: 34, display: 'block' }} />
-        <div className="t-display" style={{ fontSize: 14, letterSpacing: '0.05em', color: 'var(--slate-800)', background: 'var(--slate-100)', borderRadius: 5, padding: '1px 7px 2px 6px' }}>motion</div>
+        <div className="t-display" style={{ fontSize: 14, letterSpacing: '0.05em', color: 'var(--slate-800)', background: 'var(--slate-100)', borderRadius: 5, padding: '1px 7px 2px 6px' }}>Motion</div>
       </div>
       <nav className="sidebar-nav">
         <div className="t-overline" style={{ padding: '4px 12px 6px' }}>業務</div>
@@ -133,7 +134,7 @@ function Sidebar() {
       <button className="sidebar-next" onClick={() => set({ screen: 'cal', navOpen: false })}>
         <div className="t-overline" style={{ color: 'var(--brand-700)' }}>次回の測定会</div>
         <div className="t-num" style={{ fontSize: 14, fontWeight: 600, marginTop: 4 }}>
-          {nextMeas ? (nextMeas.date === D.TODAY ? '本日 · ' : '') + mdw(nextMeas.date) : '予定なし'}
+          {nextMeas ? (nextMeas.date === D.TODAY ? '本日 · ' : '') + mdw(nextMeas.date) : (state.eventsErr ? '読み込めませんでした' : '予定なし')}
         </div>
         <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {nextMeas ? `${nextMeas.muni} ${nextMeas.venue}` : '—'}
@@ -254,7 +255,11 @@ function useEventsBoot() {
         })
         return { ...s, customEvents: list, customMunis: s.customMunis.concat(extra) }
       })
-    }).catch((e) => console.warn('loadEvents failed:', e && e.message))
+    }).catch((e) => {
+      /* 読めなかったことを画面に出す（予定が 1 件も無いのと見分けがつかなくなるため） */
+      console.warn('loadEvents failed:', e && e.code)
+      if (alive) setState(s => ({ ...s, eventsErr: true }))
+    })
     return () => { alive = false }
   }, [setState])
 }
@@ -268,10 +273,10 @@ function useStaffBoot() {
     let alive = true
     listStaff()
       .then((list) => { if (alive) setState(s => ({ ...s, staffList: Array.isArray(list) ? list : [] })) })
-      .catch((e) => console.warn('listStaff failed:', e && e.message))
+      .catch((e) => console.warn('listStaff failed:', e && e.code))
     loadLegacyExaminers()
       .then((map) => { if (alive && map && Object.keys(map).length) setState(s => ({ ...s, legacyExaminers: map })) })
-      .catch((e) => console.warn('loadLegacyExaminers failed:', e && e.message))
+      .catch((e) => console.warn('loadLegacyExaminers failed:', e && e.code))
     return () => { alive = false }
   }, [setState])
 }

@@ -3,7 +3,7 @@ import { KCL_QUESTIONS } from '../data/kihon.js'
 import { useStore, allEvents, allMunis } from '../store.jsx'
 import { mdw } from '../lib/helpers.js'
 import { wardLabel } from '../lib/db.js'
-import { RadioCard, Select, Overline } from '../ui/kit.jsx'
+import { RadioCard, Select, Overline, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { horizontalOrange } from '../ui/logos'
 
@@ -505,7 +505,7 @@ export default function SheetMaker() {
     uid: u ? u.id : '', uidDigits: u ? digitsOf(u.id) : ['', '', '', '', ''],
     strip: u ? stripOf(u.id) : Array.from({ length: 20 }, () => 'transparent'),
     name: u ? u.name : '', kana: u ? u.kana : '',
-    birth: u ? u.birthDate : '', age: u ? String(u.age) : '', sex: u ? u.sexLabel : '',
+    birth: u ? u.birthDate : '', age: u && u.age != null ? String(u.age) : '', sex: u ? u.sexLabel : '',
     ward: u ? (u.venueName || '') : '',
     muniVenue: (muni || '') + (venue ? ' · ' + venue : ''), dateLabel: dateLabel || '　　　/　　/　　',
     rows: sheetRowsFor(),
@@ -557,21 +557,20 @@ export default function SheetMaker() {
                   .map(n => ({ v: String(n), l: `令和${n}年度${n === now ? '（今年度）' : ''}` }))} style={{ width: '100%' }} />
             )
           })()}
-          <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 6, lineHeight: 1.6 }}>
-            用紙の題に印字される年度です（4月に自動で切り替わります）。様式番号（R7-02 等）は読み取りの目印のため年度が変わっても固定です。
-          </div>
+          <Help style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.6 }} label="用紙の題に印字される年度です（4月に自動で切り替わります）">
+            様式番号（R7-02 等）は読み取りの目印なので、年度が変わっても同じです。
+          </Help>
         </div>
         {isWalk && (
           <div>
             <Overline style={{ marginBottom: 8 }}>人数分</Overline>
             <Select value={String(walkN)} onChange={(e) => set({ shWalkN: +e.target.value })}
               options={[{ v: '3', l: '3 名分' }, { v: '5', l: '5 名分' }, { v: '10', l: '10 名分' }, { v: '20', l: '20 名分' }]} style={{ width: '100%' }} />
-            <div style={{ fontSize: 12, color: 'var(--fg-2)', lineHeight: 1.7, marginTop: 10 }}>
-              台帳に登録の無い当日受付（台帳未登録）の方専用の用紙です。
+            <Help style={{ fontSize: 12, color: 'var(--fg-2)', lineHeight: 1.7, marginTop: 10 }} label="台帳に登録の無い、当日受付の方専用の用紙です">
               ID は空欄のまま、氏名・ふりがな等を受付で手書きします。<br />
               様式番号 <b>{kind === 'walkin' ? 'R7-02W' : 'R7-03W'}</b> と右下の小さな <b>◆</b> が当日受付の識別マークで、
               スキャンすると通常の取り込みではなく<b>「当日受付 取り込み」</b>に自動で振り分けられます。
-            </div>
+            </Help>
           </div>
         )}
         {kind === 'kcl' && (

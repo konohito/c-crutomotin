@@ -4,8 +4,9 @@ import { useStore } from '../store.jsx'
 import { dbEnabled, wardLabel } from '../lib/db.js'
 import { loadTecho, saveTechoProfile, addTechoLog, deleteTechoLog, issuePortalAccount, sortLogs } from '../lib/techo.js'
 import TechoBook from '../ui/techobook.jsx'
-import { Card, Select, Overline } from '../ui/kit.jsx'
+import { Card, Select, Overline, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
+import { failText } from '../lib/errmsg.js'
 
 /* 手帳一覧 — 利用者ごとの電子手帳。
    一覧から利用者を選ぶと、その方の電子手帳の中身(目標・体調/活動記録・からだの記録)を
@@ -44,7 +45,7 @@ function AccountCard({ u, onIssued }) {
       const r = await issuePortalAccount(u)
       setIssued(r)
       onIssued()
-    } catch (e) { setErr((e && e.message) || '発行に失敗しました') } finally { setBusy(false) }
+    } catch (e) { setErr(failText('発行できませんでした', e)) } finally { setBusy(false) }
   }
   return (
     <Card style={{ padding: '16px 18px' }}>
@@ -62,13 +63,13 @@ function AccountCard({ u, onIssued }) {
               <div style={{ fontSize: 11, color: 'var(--fg-2)', marginTop: 4, lineHeight: 1.6 }}>メモして本人にお渡しください。閉じると再表示できません。</div>
             </div>
           )}
-          <div style={{ fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.7, marginTop: 10 }}>
-            発行日: <span className="t-num">{u.portal.issuedAt || '—'}</span><br />
+          <Help style={{ fontSize: 11.5, marginTop: 10 }} title="ログインの説明を見る"
+            label={<>発行日: <span className="t-num">{u.portal.issuedAt || '—'}</span></>}>
             利用者はログイン画面で「ログインID + パスワード」を入力すると、自分の手帳だけが表示されます。
             {dbEnabled()
-              ? 'パスワードを忘れた場合は管理者(Firebase コンソール)で再設定してください。'
-              : '(デモ環境のため、実際のログインアカウントは作成されていません)'}
-          </div>
+              ? 'パスワードを忘れた場合は、このアプリを用意した担当者にお知らせください。'
+              : '（見本のため、実際のログインアカウントは作成されていません）'}
+          </Help>
         </>
       ) : (
         <>
@@ -89,13 +90,18 @@ function AccountCard({ u, onIssued }) {
 function BookScreen({ u }) {
   const { state, set, showToast } = useStore()
   const [techo, setTecho] = useState(null)
+  // 読み込みの失敗を「空の手帳」と見せない（空のまま保存すると、書いてあった目標を消してしまう）
+  const [loadErr, setLoadErr] = useState(false)
+  const [tries, setTries] = useState(0)
   const [preview, setPreview] = useState(false)
   useEffect(() => {
     setTecho(null)
     let alive = true
-    loadTecho(u).then(t => { if (alive) setTecho({ ...t, logs: sortLogs(t.logs) }) }).catch(() => { if (alive) setTecho({ goal: '', interests: [], logs: [], portal: null }) })
+    setLoadErr(false)
+    loadTecho(u).then(t => { if (alive) setTecho({ ...t, logs: sortLogs(t.logs) }) })
+      .catch((e) => { console.error('loadTecho failed:', e && e.code); if (alive) setLoadErr(true) })
     return () => { alive = false }
-  }, [u.id])
+  }, [u.id, tries])
 
   const onSaveProfile = async (p) => {
     await saveTechoProfile(u, p)
@@ -108,8 +114,10 @@ function BookScreen({ u }) {
   }
   const onDeleteLog = async (logId) => {
     if (!window.confirm('この記録を削除しますか？')) return
-    await deleteTechoLog(u, logId)
-    setTecho(t => ({ ...t, logs: t.logs.filter(l => l.id !== logId) }))
+    try {
+      await deleteTechoLog(u, logId)
+      setTecho(t => ({ ...t, logs: t.logs.filter(l => l.id !== logId) }))
+    } catch (e) { console.error('deleteTechoLog failed:', e && e.code); showToast && showToast(failText('削除に失敗しました', e)) }
   }
 
   return (
@@ -130,7 +138,7 @@ function BookScreen({ u }) {
           </div>
           <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
             <span className="chip t-num" style={{ height: 21, fontSize: 11 }}>ID {u.id}</span>
-            <span className="chip" style={{ height: 21, fontSize: 11 }}><span className="t-num">{u.age}</span> 歳</span>
+            <span className="chip" style={{ height: 21, fontSize: 11 }}><span className="t-num">{u.age != null ? u.age : '—'}</span> 歳</span>
             <span className="chip" style={{ height: 21, fontSize: 11 }}>{u.muniName}{u.venueName ? ' · ' + u.venueName : ''}</span>
           </div>
         </div>
@@ -147,18 +155,25 @@ function BookScreen({ u }) {
       </Card>
 
       <div className="detail-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 16, alignItems: 'start' }}>
-        <TechoBook u={u} techo={techo} canAddLog canDelete onSaveProfile={onSaveProfile} onAddLog={onAddLog} onDeleteLog={onDeleteLog} />
+        {loadErr ? (
+          <Card role="alert" style={{ padding: '18px 20px', fontSize: 13, lineHeight: 1.8 }}>
+            <div style={{ fontWeight: 700, color: 'var(--danger-700)' }}>手帳を読み込めませんでした</div>
+            <div style={{ color: 'var(--fg-2)' }}>記録が無いのではなく、読み込みに失敗しています。通信を確認して「やり直す」を押してください。</div>
+            <button className="btn btn-primary" style={{ marginTop: 10 }} onClick={() => setTries(n => n + 1)}>やり直す</button>
+          </Card>
+        ) : (
+          <TechoBook u={u} techo={techo} canAddLog canDelete onSaveProfile={onSaveProfile} onAddLog={onAddLog} onDeleteLog={onDeleteLog} />
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <AccountCard u={u} onIssued={() => set({ rev: (state.rev || 0) + 1 })} />
           <Card style={{ padding: '16px 18px' }}>
             <Overline style={{ marginBottom: 8 }}>この手帳について</Overline>
-            <div style={{ fontSize: 12, color: 'var(--fg-2)', lineHeight: 1.75 }}>
+            <Help style={{ color: 'var(--fg-2)', lineHeight: 1.75 }} label="職員はこの画面で代理入力・修正ができます">
               電子手帳には <b>目標・興味関心</b>、毎日の<b>体調チェック・活動記録</b>、
               台帳の<b>測定結果・基本チェックリスト</b>がまとまっています。<br />
-              利用者本人はログインすると自分の手帳だけを見て記録できます。
-              職員はこの画面で代理入力・修正ができます。<br />
+              利用者本人はログインすると自分の手帳だけを見て記録できます。<br />
               紙で使う場合は「印刷用の手帳」から冊子を印刷してください。
-            </div>
+            </Help>
           </Card>
         </div>
       </div>

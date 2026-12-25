@@ -6,6 +6,8 @@ import { Card } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import IOSDevice from '../ui/IOSDevice.jsx'
 import { horizontalWhite } from '../ui/logos'
+import { errText } from '../lib/errmsg.js'
+import { withHold } from '../lib/idle.js'
 
 // 本番(実データ)は実際の一括アップロード画面、公開デモは従来のモックアップを表示する。
 export default function Mobile() {
@@ -45,19 +47,19 @@ function MobileDemo() {
         <Card style={{ padding: '20px 22px' }}>
           <div className="t-h4">現場スタッフ用 撮影アプリ</div>
           <div style={{ fontSize: 13, color: 'var(--fg-2)', lineHeight: 1.8, marginTop: 8 }}>
-            測定会場で記録用紙を撮影すると、そのまま Cloud Storage へ送信され、読み取りキューに追加されます。会場での作業は撮影のみです。
+            測定会場で記録用紙を撮影して送信すると、自動で読み取りが始まります。会場での作業は撮影のみです。
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 18 }}>
             <Step n={1} title="会場を選ぶ" desc="測定会の予定から会場を選択します" />
-            <Step n={2} title="用紙をかざして連続撮影" desc="枠に合わせると自動で検出・台形補正されます" />
-            <Step n={3} title="まとめて送信" desc="読み取りと照合は PC 側で自動実行されます" />
+            <Step n={2} title="用紙をかざして連続撮影" desc="枠に合わせると自動で用紙を見つけ、傾きを直します" />
+            <Step n={3} title="まとめて送信" desc="読み取りと台帳との照らし合わせは PC 側で自動で行われます" />
           </div>
         </Card>
         <Card style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 36, height: 36, borderRadius: 8, background: 'var(--info-50)', color: 'var(--info-700)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
             <Icon name="info" size={18} />
           </div>
-          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.6 }}>右のデモは操作できます。「撮影を開始」→ シャッター → 「送信」の順にお試しください。</div>
+          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.6 }}>右の見本は操作できます。「撮影を開始」→ シャッター → 「送信」の順にお試しください。</div>
         </Card>
       </div>
 
@@ -70,7 +72,7 @@ function MobileDemo() {
                 <div style={{ background: 'linear-gradient(150deg, var(--brand-500), var(--brand-600))', padding: '54px 20px 20px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <img src={horizontalWhite} alt="Cruto" style={{ height: 24 }} />
-                    <span className="t-display" style={{ fontSize: 12, color: '#fff', letterSpacing: '0.05em' }}>motion</span>
+                    <span className="t-display" style={{ fontSize: 12, color: '#fff', letterSpacing: '0.05em' }}>Motion</span>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--brand-100)', marginTop: 12 }}>本日の測定会</div>
                   <div style={{ fontSize: 17, fontWeight: 700, color: '#fff', marginTop: 2 }}>桜川市民体育館</div>
@@ -199,7 +201,7 @@ function MobileDemo() {
                 </div>
                 <div style={{ fontSize: 17, fontWeight: 700 }}><span className="t-num">{state.mSent}</span> 枚を送信しました</div>
                 <div style={{ fontSize: 12.5, color: 'var(--fg-3)', textAlign: 'center', lineHeight: 1.7 }}>
-                  読み取りと利用者照合は自動で実行されます。<br />結果は PC の「取り込み」画面でご確認ください。
+                  読み取りと台帳との照らし合わせは自動で行われます。<br />結果は PC の「取り込み」画面でご確認ください。
                 </div>
                 <button onClick={() => set({ mob: 'home' })}
                   style={{ height: 44, padding: '0 24px', borderRadius: 999, border: '1px solid var(--border-default)', background: '#fff', fontSize: 14, fontWeight: 600, color: 'var(--fg-1)', cursor: 'pointer', marginTop: 8 }}>
@@ -256,27 +258,31 @@ function SheetUploader() {
     setItems([]); setLabel(''); setBatchId(newBatchId())
   }
 
-  const uploadAll = async () => {
+  const uploadAll = withHold('upload', async () => {
     if (busy) return
     setBusy(true)
     const pend = items.filter(it => it.status === 'wait' || it.status === 'err')
     let no = items.filter(it => it.status === 'done').length
+    let failed = 0
     for (const it of pend) {
       no++
       setItems(prev => prev.map(x => x.id === it.id ? { ...x, status: 'up', err: '' } : x))
       try {
         await uploadSheetImage(it.file, { batchId, no })
         // 送った枚数を先に記録しておく(読み取りが失敗しても取りこぼしに気づけるように)
-        await bumpBatchUpload(batchId, 1).catch(() => {})
+        await bumpBatchUpload(batchId, 1).catch((e) => console.warn('bumpBatchUpload failed:', e && e.code))
         setItems(prev => prev.map(x => x.id === it.id ? { ...x, status: 'done' } : x))
       } catch (e) {
-        setItems(prev => prev.map(x => x.id === it.id ? { ...x, status: 'err', err: (e && e.message) || 'アップロードに失敗しました' } : x))
+        failed++
+        console.error('upload failed:', e && e.code)
+        setItems(prev => prev.map(x => x.id === it.id ? { ...x, status: 'err', err: errText(e, '送信できませんでした。電波の良い場所でもう一度お試しください') } : x))
       }
     }
     setBusy(false)
-    const failed = items.filter(it => it.status === 'err').length
-    showToast(failed ? '一部の送信に失敗しました。再送してください' : 'アップロードが完了しました')
-  }
+    /* 失敗の数はこの場で数える。以前は送信前の一覧（items）から数えていたため、
+       いま失敗したものが 0 件と数えられ、失敗しても「完了しました」と出ていた。 */
+    showToast(failed ? `${failed} 枚を送信できませんでした。もう一度「送信」を押してください` : '送信が完了しました')
+  })
 
   const doneN = items.filter(it => it.status === 'done').length
   const errN = items.filter(it => it.status === 'err').length
@@ -378,7 +384,7 @@ function SheetUploader() {
                 <Icon name="check" size={18} strokeWidth={2.4} /> {doneN} 枚を送信しました
               </div>
               <div style={{ fontSize: 12, color: 'var(--fg-3)', textAlign: 'center', lineHeight: 1.7 }}>
-                読み取りと台帳照合は自動で行われます。結果は PC の「取り込み」画面でご確認ください。
+                読み取りと台帳との照らし合わせは自動で行われます。結果は PC の「取り込み」画面でご確認ください。
               </div>
               <button className="btn btn-outline" onClick={startNew} style={{ marginTop: 4 }}>新しく撮影する</button>
             </div>

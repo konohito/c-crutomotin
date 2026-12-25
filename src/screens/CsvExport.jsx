@@ -1,11 +1,11 @@
 import D from '../data/engine.js'
 import { useStore } from '../store.jsx'
 import { eraOf, frailtyOf, FRAIL_LEVELS, commentFor } from '../lib/helpers.js'
-import { kclScore, KCL_QUESTIONS, KCL_DOMAINS } from '../data/kihon.js'
+import { kclScore, kclJudgeLabel, KCL_QUESTIONS, KCL_DOMAINS } from '../data/kihon.js'
 import { wardLabel, dbEnabled } from '../lib/db.js'
 import { districtOf } from '../lib/merge.js'
 import { startEnd, measOfYear, ctypeRows, ctypeCsv, PROGRAM_GOV } from '../lib/ctype.js'
-import { Card, Select, CheckRow, Overline, Segmented } from '../ui/kit.jsx'
+import { Card, Select, CheckRow, Overline, Segmented, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 
 const distinctSort = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'))
@@ -34,7 +34,7 @@ const BASE_COLS = [
   ['ふりがな', (u) => u.kana],
   ['性別', (u) => u.sexLabel],
   ['生年月日', (u) => u.birthDate],
-  ['年齢', (u, y) => y - u.birth],
+  ['年齢', (u, y) => (u.birth ? y - u.birth : '')],
   ['測定日', (u, y, m) => m ? m.date : ''],
   ['５ｍ通常歩行(秒)', (u, y, m) => m ? fmtCsv(m.values.walk5, 1) : ''],
   ['開眼片足立ち右(秒)', (u, y, m) => m ? fmtCsv(m.values.balR, 1) : ''],
@@ -45,7 +45,7 @@ const BASE_COLS = [
   ['身長(cm)', (u, y, m) => m ? fmtCsv(m.values.height, 1) : ''],
   ['体重(kg)', (u, y, m) => m ? fmtCsv(m.values.weight, 1) : ''],
   ['BMI', (u, y, m) => m ? fmtCsv(m.values.bmi, 1) : ''],
-  ['総合スコア', (u, y, m) => m ? m.total : ''],
+  ['総合スコア', (u, y, m) => (m && m.total != null ? m.total : '')],
 ]
 const FRAIL_COLS = [
   ['フレイル該当項目数', (u, y, m, fr) => fr ? fr.n : ''],
@@ -57,12 +57,16 @@ const FRAIL_COLS = [
 const INBODY_COLS = [
   ['SMI(kg/m2)', (u, y, m, fr, ib) => (ib ? fmtCsv(ib.smi, 1) : '')],
 ]
+/* 未回答は 0 点にしない。設問の欄は空、領域の欄はその領域を 1 問も答えていなければ空
+   （答えた設問があれば、答えた分の合計）。 */
+const pointCell = (kc, no) => (kc && kc.points[no] !== null && kc.points[no] !== undefined ? kc.points[no] : '')
+const domCell = (kc, id) => (kc && kc.answeredIn[id] > 0 ? kc.domainCounts[id] : '')
 const KCL_COLS = [
   ['基本CL合計点', (u, y, m, fr, ib, kc) => kc ? kc.total : ''],
-  ['事業対象者判定', (u, y, m, fr, ib, kc) => kc ? (kc.target ? '該当' : '非該当') : ''],
+  ['事業対象者判定', (u, y, m, fr, ib, kc) => kclJudgeLabel(kc)],
   ['該当理由', (u, y, m, fr, ib, kc) => kc ? kc.reasons.map(r => r.label).join('・') : ''],
 ].concat(KCL_DOMAINS.map(d => [
-  'CL_' + d.label, (u, y, m, fr, ib, kc) => kc ? kc.domainCounts[d.id] : '',
+  'CL_' + d.label, (u, y, m, fr, ib, kc) => domCell(kc, d.id),
 ]))
 
 /* ---- 自治体依頼向け：エリアごとの最新の状態 -------------------------------------
@@ -91,12 +95,12 @@ const AREA_COLS = [
   ['事業区分', (u) => (u.cType ? '短期集中予防サービス' : '一般介護予防')],
   ['直近の測定日', (u, y) => { const r = latestUpTo(u, y); return r ? (r.date || '') : '' }],
   ['直近の年度', (u, y) => { const r = latestUpTo(u, y); return r ? r.year : '' }],
-  ['直近の総合スコア', (u, y) => { const r = latestUpTo(u, y); return r ? r.total : '' }],
+  ['直近の総合スコア', (u, y) => { const r = latestUpTo(u, y); return r && r.total != null ? r.total : '' }],
   ['前回の測定日', (u, y) => { const r = prevUpTo(u, y); return r ? (r.date || '') : '' }],
-  ['前回の総合スコア', (u, y) => { const r = prevUpTo(u, y); return r ? r.total : '' }],
+  ['前回の総合スコア', (u, y) => { const r = prevUpTo(u, y); return r && r.total != null ? r.total : '' }],
   ['前回からの変化', (u, y) => {
     const a = prevUpTo(u, y), b = latestUpTo(u, y)
-    if (!a || !b || a.total === null || b.total === null) return ''
+    if (!a || !b || a.total == null || b.total == null) return ''
     const d = b.total - a.total
     return (d >= 0 ? '+' : '') + d
   }],
@@ -109,7 +113,7 @@ const AREA_COLS = [
   ['フレイル判定', (u, y, m, fr) => (fr ? FRAIL_LEVELS[fr.level].label : '')],
   ['フレイル該当項目数', (u, y, m, fr) => (fr ? fr.n : '')],
   ['基本CL合計点', (u, y, m, fr, ib, kc) => (kc ? kc.total : '')],
-  ['事業対象者判定', (u, y, m, fr, ib, kc) => (kc ? (kc.target ? '該当' : '非該当') : '')],
+  ['事業対象者判定', (u, y, m, fr, ib, kc) => kclJudgeLabel(kc)],
   ['該当理由', (u, y, m, fr, ib, kc) => (kc ? kc.reasons.map(r => r.label).join('・') : '')],
 ]
 
@@ -162,7 +166,7 @@ function ageAt(u, y, m) {
   // 評価日時点の満年齢（誕生日前後を考慮。日付が読めない場合は年度差で代用）
   const b = String(u.birthDate || '').match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})/)
   const d = m && String(m.date).match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})/)
-  if (!b || !d) return y - u.birth
+  if (!b || !d) return u.birth ? y - u.birth : ''
   let age = +d[1] - +b[1]
   if (+d[2] < +b[2] || (+d[2] === +b[2] && +d[3] < +b[3])) age--
   return age
@@ -209,15 +213,12 @@ const GOV_COLS = [
 const GOV_DOMAIN_LABEL = { iadl: '日常生活関連動作', motor: '運動器機能', nutrition: '低栄養状態',
   oral: '口腔機能', housebound: '閉じこもり', cognition: '認知症', depression: 'うつ' }
 KCL_QUESTIONS.forEach(q => {
-  GOV_COLS.push(['基本チェックリスト' + q.no, (u, y, m, fr, ib, kc) => (kc ? kc.points[q.no] : '')])
+  GOV_COLS.push(['基本チェックリスト' + q.no, (u, y, m, fr, ib, kc) => pointCell(kc, q.no)])
   const dom = KCL_DOMAINS.find(d => d.nos[d.nos.length - 1] === q.no)
   if (dom) GOV_COLS.push([GOV_DOMAIN_LABEL[dom.id],
-    (u, y, m, fr, ib, kc) => (kc ? kc.domainCounts[dom.id] : '')])
+    (u, y, m, fr, ib, kc) => domCell(kc, dom.id)])
   if (q.no === 20) GOV_COLS.push(['基本チェックリスト1-20', (u, y, m, fr, ib, kc) => {
-    if (!kc) return ''
-    let t = 0
-    for (let n = 1; n <= 20; n++) t += kc.points[n] || 0
-    return t
+    return kc && kc.answered20 > 0 ? kc.first20 : ''
   }])
 })
 GOV_COLS.push(
@@ -372,7 +373,7 @@ export default function CsvExport() {
           </div>
           <div style={{ flex: 1, minWidth: 220 }}>
             <div style={{ fontSize: 15, fontWeight: 600 }}>県報告用 CSV 出力</div>
-            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 2 }}>年度と地域を指定して、指定様式の CSV を出力します（BOM 付き UTF-8 · Excel 対応）</div>
+            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 2 }}>年度と地域を指定して、指定様式の CSV を出力します（Excel でそのまま開けます）</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
@@ -382,7 +383,7 @@ export default function CsvExport() {
               { v: 'area', l: 'エリア別 最新状態（自治体・包括向け）' }, { v: 'ctype', l: 'C型 経過一覧（前後比較）' },
               { v: 'seal', l: 'シール差し込み用（ID・氏名）' }]} />
           {state.expFormat === 'gov' && (
-            <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>ファイルメーカー取込形式 — 列名・列順は提出様式と同一です</span>
+            <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>列名・列順は提出様式と同じで、変えられません</span>
           )}
           {state.expFormat === 'seal' && (
             <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>問診票に貼る ID・氏名シール用 — ID は 1 桁 = 1 列（ID 01〜ID 05）で差し込み印刷に使えます</span>
@@ -426,16 +427,12 @@ export default function CsvExport() {
           </div>
         ) : state.expFormat === 'gov' ? (
           <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>
-              列構成は提出様式で固定です（基本チェックリスト 25 問の回答 0/1 と分類 1〜8 を含む 79 列）
-            </div>
-            <div style={{ marginTop: 8 }}>
+            <div>
               <CheckRow on={!!state.expAutoComment} onClick={() => set({ expAutoComment: !state.expAutoComment })}
                 label="コメント欄が空の行に、アプリの所見文を入れる" />
-              <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, lineHeight: 1.7 }}>
-                通常は入れません（台帳に書かれたコメントだけを出します）。
-                入れると、コメントの記録が無い行に測定結果から作った所見文が入ります
-              </div>
+              <Help style={{ fontSize: 11.5, marginTop: 2 }} label="通常は入れません（台帳に書かれたコメントだけを出します）">
+                入れると、コメントの記録が無い行に測定結果から作った所見文が入ります。
+              </Help>
             </div>
           </div>
         ) : (
@@ -491,25 +488,27 @@ export default function CsvExport() {
       </Card>
 
       <Card pad>
-        <div className="t-h4">様式について</div>
+        {/* 常に出すのは題だけ。中身は（?）を押したときに出す */}
+        <Help style={{ fontSize: 12.5, lineHeight: 1.8 }} title="様式についての説明を見る" label={<span className="t-h4">様式について</span>}>
         {state.expFormat === 'gov' ? (
-          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8, marginTop: 8 }}>
-            ・列名・列順は行政提出様式（ファイルメーカー取込形式・78 列）と同一です<br />
+          <div>
+            ・列名・列順は行政提出様式（78 列）と同じです<br />
             ・「通常5m」は測定値（秒/m）を 5 m 所要秒に換算して出力します。「開眼片脚立位時間」「握力」は左右の良い方の値です<br />
             ・基本チェックリストは 25 問の回答（該当 = 1）と、分類 1〜7（領域別該当数）・分類 8（No.1〜20 の合計）を出力します<br />
             ・MNA・SWEET は未測定のため空欄です（様式上、未入力でも取り込み可能な項目）<br />
             ・測定者・訓練方法・自己訓練有無・補装具・コメント・目標・自由記載は、台帳に記録されたとおりに出します（記録が無ければ空欄）<br />
             ・「開始時」はその年度の最初の測定、「終了時」は最後の測定です。同じ年度に 2 回測った方（短期集中予防 C型 など）は両方が埋まります<br />
-            ・圏域・市町村・地区コードは台帳側の設定値です。提出先のファイルメーカー設定に合わせて調整できます<br />
-            ・BOM 付き UTF-8 のため Excel でダブルクリックしてもそのまま開けます
+            ・圏域・市町村・地区コードは台帳に設定された値です。提出先に合わせて調整できます<br />
+            ・Excel でダブルクリックしてそのまま開けます
           </div>
         ) : (
-          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', lineHeight: 1.8, marginTop: 8 }}>
+          <div>
             ・列構成は県の指定様式に合わせて調整できます（現在は 基本情報 + 測定 8 項目 + BMI + 総合スコア{state.expFrail ? ' + フレイル評価' : ''}{state.expInbody ? ' + SMI' : ''}）<br />
-            ・未測定の項目は空欄で出力されます（欠測扱い）<br />
-            ・BOM 付き UTF-8 のため Excel でダブルクリックしてもそのまま開けます。県のシステムが Shift_JIS 指定の場合は Excel の「名前を付けて保存」で変換してください
+            ・未測定の項目は空欄で出力されます<br />
+            ・Excel でダブルクリックしてそのまま開けます。提出先から文字コードの指定（Shift_JIS など）があるときは、Excel の「名前を付けて保存」で変換してください
           </div>
         )}
+        </Help>
       </Card>
     </div>
   )

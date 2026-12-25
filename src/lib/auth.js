@@ -3,6 +3,7 @@
    authEnabled()=false となり、ログインは一切要求されない（デモは無変更）。
    firebase/auth は動的 import なので、未設定時はバンドル本体に含まれない。 */
 import { dbEnabled, firebaseApp } from './db.js'
+import { clearIdleNotice } from './idle.js'
 
 export const authEnabled = () => dbEnabled()
 
@@ -39,12 +40,22 @@ const MSG = {
 }
 export function authErrorMessage(err) {
   const code = err && err.code
-  return MSG[code] || (err && err.message) || 'ログインに失敗しました。'
+  return MSG[code] || 'ログインできませんでした。通信を確認してもう一度お試しください。'
 }
 
 export async function signIn(email, password) {
   const { m, auth } = await getAuth()
   await m.signInWithEmailAndPassword(auth, email.trim(), password)
+  clearIdleNotice() // 「操作が無かったためログアウトしました」は次のログインで消す
+}
+
+/* ログインごとに変わる値（uid + ':' + ログインした時刻）。自動ログアウト（src/lib/idle.js）が
+   「新しいログインか、同じログインの開き直しか」を見分けるのに使う。 */
+export async function sessionIdOf(user) {
+  if (!user) return null
+  const r = await user.getIdTokenResult()
+  const t = (r && r.claims && r.claims.auth_time) || (r && r.authTime) || ''
+  return user.uid + ':' + t
 }
 
 export async function signOutUser() {
@@ -81,4 +92,25 @@ export async function currentIdToken() {
   const user = auth.currentUser
   if (!user) return null
   return await user.getIdToken()
+}
+
+/* ★2026-12-24 初めのパスワードから変える（src/screens/FirstPassword.jsx）。
+   いまのパスワードで入り直してから（サーバーが5分以内のログインを求める）、サーバーに変えてもらう。
+   変えたあとは新しいパスワードでログインし直す（サーバーがパスワードを変えると、いまのログインは続かなくなるため）。 */
+export async function changeFirstPassword(currentPassword, newPassword, callServer) {
+  const { m, auth } = await getAuth()
+  const user = auth.currentUser
+  if (!user || !user.email) throw new Error('ログイン状態を確認できませんでした。')
+  const email = user.email
+  try {
+    await m.reauthenticateWithCredential(user, m.EmailAuthProvider.credential(email, currentPassword))
+  } catch (e) {
+    throw new Error(MSG[e && e.code] || 'いまのパスワードが違います。')
+  }
+  await callServer(newPassword)
+  try {
+    await m.signInWithEmailAndPassword(auth, email, newPassword)
+  } catch (e) {
+    throw new Error('パスワードは変わりました。新しいパスワードでログインし直してください。')
+  }
 }

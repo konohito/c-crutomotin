@@ -21,6 +21,7 @@
 import D from '../data/engine.js'
 import { dbEnabled, getFs } from './db.js'
 import { compactDate } from './realdata.js'
+import { hold } from './idle.js'
 
 // ---- 氏名の正規化 -------------------------------------------------------------
 // 全角半角(NFKC) → カタカナをひらがなへ → 空白・記号を落とす。
@@ -211,7 +212,9 @@ const mergeId = (keepId, loseId) => `${keepId}_${loseId}_${Date.now()}`
    順番が命: ①測定の付け替え → ②件数の確認 → ③残す側の更新 → ④アーカイブ → ⑤記録。
    ②で 1 件でも残っていたら中断し、アーカイブしない（消す側に測定が取り残されるのを防ぐ）。 */
 export async function mergeUsers({ keepId, loseId, by = '' }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です（公開デモでは統合できません）')
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
+  if (!dbEnabled()) throw new Error('見本では使えません')
   if (keepId === loseId) throw new Error('同じ利用者は統合できません')
   const plan = mergePlan(keepId, loseId)
   if (!plan) throw new Error('利用者が見つかりません')
@@ -280,6 +283,7 @@ export async function mergeUsers({ keepId, loseId, by = '' }) {
   // メモリ側も揃える（画面の再読込を待たずに反映する）
   applyMergeInMemory(plan, moved, history, by)
   return log
+  } finally { release() }
 }
 
 function applyMergeInMemory(plan, moved, history, by) {
@@ -320,7 +324,9 @@ function applyMergeInMemory(plan, moved, history, by) {
 
 /* 統合を元に戻す。測定の userId を書き戻し、アーカイブを解除する。 */
 export async function undoMerge(log) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
+  if (!dbEnabled()) throw new Error('見本では使えません')
   if (!log || log.status !== 'merged') throw new Error('この統合はすでに取り消されています')
   const { fs, db } = await getFs()
   for (const m of (log.moved || [])) {
@@ -343,6 +349,7 @@ export async function undoMerge(log) {
     archived: false, mergedInto: null, mergeId: null, archivedAt: null, archivedBy: null,
   }, { merge: true })
   await fs.setDoc(fs.doc(db, 'merges', log.mergeId), { status: 'undone', undoneAt: nowIso() }, { merge: true })
+  } finally { release() }
 }
 
 // ---- 地区（行政区）の統合・改称 -------------------------------------------------
@@ -398,7 +405,9 @@ export function wardIssues(users = D.users) {
      'moved'  … 別の地区へ移った。過去の測定は前の地区のまま提出する（履歴に測定日つきで残す）
    利用者も測定も削除しない。記録（merges, kind:'ward'）からいつでも元に戻せる。 */
 export async function applyWardChange({ fromWards, toWard, muniName, muni, region, mode = 'rename', by = '' }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です（公開デモでは実行できません）')
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const targets = D.users.filter(u => (fromWards || []).includes(u.venueName || ''))
   if (!targets.length) throw new Error('対象の利用者がいません')
   const { fs, db } = await getFs()
@@ -444,11 +453,14 @@ export async function applyWardChange({ fromWards, toWard, muniName, muni, regio
   }
   await fs.setDoc(fs.doc(db, 'merges', id), log)
   return log
+  } finally { release() }
 }
 
 /* 地区の統合・改称を元に戻す。 */
 export async function undoWardChange(log) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
+  if (!dbEnabled()) throw new Error('見本では使えません')
   if (!log || log.status !== 'merged') throw new Error('この操作はすでに取り消されています')
   const { fs, db } = await getFs()
   for (const c of (log.changes || [])) {
@@ -462,6 +474,7 @@ export async function undoWardChange(log) {
     if (u) { u.venueName = c.prev.ward; u.muni = c.prev.muni; u.muniName = c.prev.muniName; u.region = c.prev.region; u.districtHistory = hist }
   }
   await fs.setDoc(fs.doc(db, 'merges', log.mergeId), { status: 'undone', undoneAt: nowIso() }, { merge: true })
+  } finally { release() }
 }
 
 // ---- 測定の事業区分（自治体依頼 / 短期集中予防C型） -------------------------------
@@ -469,7 +482,9 @@ export async function undoWardChange(log) {
    その前に測定側へ印を移しておく必要がある（印を移さずに地区名を変えると情報が消える）。
    利用者ではなく測定に持たせるのは、同じ方が自治体依頼と C型 の両方を受けうるため。 */
 export async function setMeasurementProgram({ userIds, program = 'cType', by = '', note = '' }) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
+  if (!dbEnabled()) throw new Error('見本では使えません')
   const { fs, db } = await getFs()
   const id = `program_${Date.now()}`
   const changes = []
@@ -492,16 +507,20 @@ export async function setMeasurementProgram({ userIds, program = 'cType', by = '
   }
   await fs.setDoc(fs.doc(db, 'merges', id), log)
   return log
+  } finally { release() }
 }
 
 export async function undoMeasurementProgram(log) {
-  if (!dbEnabled()) throw new Error('Firebase 未設定です')
+  const release = hold('saving') // 保存の途中は自動ログアウトで切らない（src/lib/idle.js）
+  try {
+  if (!dbEnabled()) throw new Error('見本では使えません')
   if (!log || log.status !== 'merged') throw new Error('この操作はすでに取り消されています')
   const { fs, db } = await getFs()
   for (const c of (log.changes || [])) {
     await fs.updateDoc(fs.doc(db, 'measurements', c.docId), { program: c.prev || null })
   }
   await fs.setDoc(fs.doc(db, 'merges', log.mergeId), { status: 'undone', undoneAt: nowIso() }, { merge: true })
+  } finally { release() }
 }
 
 /* 統合の記録を新しい順に読む（統合画面の履歴表示・元に戻す用） */

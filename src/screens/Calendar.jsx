@@ -42,6 +42,12 @@ export default function Calendar() {
           <div style={{ flex: 1 }} />
           <div style={{ fontSize: 11.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>日付をクリックすると予定を追加できます</div>
         </div>
+        {state.eventsErr && (
+          <div role="alert" style={{ padding: '8px 16px', fontSize: 12.5, color: 'var(--danger-700)', background: 'var(--danger-50)', borderBottom: '1px solid var(--border-default)' }}>
+            予定を読み込めませんでした（予定が無いのではありません）。
+            <button className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => window.location.reload()}>読み込み直す</button>
+          </div>
+        )}
         {/* 曜日ヘッダー */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', background: 'var(--slate-25)', borderBottom: '1px solid var(--border-default)' }}>
           {['日', '月', '火', '水', '木', '金', '土'].map((l, i) => (
