@@ -6,6 +6,7 @@ import { issueStaffAccount, reissueStaffPassword } from '../lib/staffAccounts.js
 import { Card, ConfirmModal, Help, Modal, ModalHead } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { errText, failText } from '../lib/errmsg.js'
+import { plainKey } from '../lib/enterKey.js'
 
 export default function Staff() {
   const { showToast } = useStore()
@@ -129,7 +130,7 @@ export default function Staff() {
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <input className="field" style={{ height: 32, fontSize: 13 }} value={edit.name} autoFocus maxLength={60} placeholder="氏名（例: 山田 太郎）"
                         onChange={(e) => setEdit(v => ({ ...v, name: e.target.value }))}
-                        onKeyDown={(e) => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setEdit({ uid: null, name: '' }) }} />
+                        onKeyDown={(e) => { const k = plainKey(e); if (k === 'Enter') saveName(); if (k === 'Escape') setEdit({ uid: null, name: '' }) }} />
                       <button className="btn btn-primary btn-sm" onClick={saveName}>保存</button>
                       <button className="btn btn-ghost btn-sm" onClick={() => setEdit({ uid: null, name: '' })}>取消</button>
                     </div>

@@ -3,6 +3,7 @@ import { useStore } from '../store.jsx'
 import { changePassword } from '../lib/auth.js'
 import { Modal, ModalHead } from '../ui/kit.jsx'
 import { errText } from '../lib/errmsg.js'
+import { isCommitEnter } from '../lib/enterKey.js'
 
 // 本人のパスワード変更（サイドバーの鍵アイコンから）。
 // 初期パスワードでログインした職員が、自分の好きなパスワードに変えられる。
@@ -38,7 +39,7 @@ export default function PasswordModal() {
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ fontSize: 12, color: 'var(--fg-2)', fontWeight: 600 }}>新しいパスワード（確認）</span>
           <input className="field" type="password" autoComplete="new-password" value={f.next2} onChange={upd('next2')}
-            onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
+            onKeyDown={(e) => { if (isCommitEnter(e)) save() }} />
         </label>
         {err && <div style={{ fontSize: 12.5, color: 'var(--danger-700)', background: 'var(--danger-50)', borderRadius: 8, padding: '8px 12px' }}>{err}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
