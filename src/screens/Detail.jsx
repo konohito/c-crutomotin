@@ -11,6 +11,7 @@ import { useChartWidth, ChartDots, YearFmtSwitch, yearLabel, AxisFrame } from '.
 import { Card, Select, Help } from '../ui/kit.jsx'
 import { Icon } from '../ui/icons.jsx'
 import { failText } from '../lib/errmsg.js'
+import { isCommitEnter } from '../lib/enterKey.js'
 
 function LegendSwatch({ kind, color, label }) {
   return (
@@ -254,7 +255,7 @@ export default function Detail() {
                 className="field" style={{ flex: 1, height: 36, fontSize: 12.5, minWidth: 0 }}
                 value={state.memoDraft}
                 onChange={(e) => set({ memoDraft: e.target.value })}
-                onKeyDown={(e) => { if (e.key === 'Enter') memoAdd() }}
+                onKeyDown={(e) => { if (isCommitEnter(e)) memoAdd() }}
                 placeholder="例: 右膝の痛みを訴え"
               />
               <button className="btn btn-primary" style={{ height: 36, fontSize: 12.5, flexShrink: 0 }} onClick={memoAdd} disabled={memoBusy}>{memoBusy ? '保存中…' : '追加'}</button>
